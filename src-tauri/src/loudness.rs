@@ -33,30 +33,52 @@ const SLOTS: usize = 8;
 /// It says nothing about the room, so it is left out of the noise estimate.
 const SILENCE: f32 = 1e-10;
 
-/// The noise estimate's history, the quietest level of each recent quarter second, carried from
-/// one take to the next as if the takes were one recording. A take that starts mid-word then
-/// shows it at once, and the history still ages out after 2 s of recording, so a run of short
-/// takes in a louder room or on a noisier microphone learns the new noise as one long take does.
+/// The noise estimate's history, carried from one take to the next as if the takes were one
+/// recording: a take that starts mid-word shows it at once, and the history still ages out after
+/// 2 s of recording however that is split into takes, so short takes in a louder room or on a
+/// noisier microphone learn the new noise as one long take does.
 ///
 /// With nothing learned yet, the first take after launch, the first sound sets the estimate: a
 /// take that opens mid-word shows from the first pause between syllables on.
 #[derive(Default)]
-pub struct Memory(Mutex<Option<[f32; SLOTS]>>);
+pub struct Memory(Mutex<Option<History>>);
 
 impl Memory {
     pub const fn new() -> Self {
         Self(Mutex::new(None))
     }
 
-    fn get(&self) -> Option<[f32; SLOTS]> {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner())
+    fn get(&self) -> History {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or(History::EMPTY)
     }
 
-    /// Never waits: the microphone's callback calls it, and a missed update costs a quarter second.
-    fn set(&self, quietest: [f32; SLOTS]) {
-        if let Ok(mut memory) = self.0.try_lock() {
-            *memory = Some(quietest);
+    fn set(&self, history: History) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(history);
+    }
+}
+
+#[derive(Clone, Copy)]
+struct History {
+    /// The quietest level of each of the last `SLOTS` quarter seconds, oldest first.
+    quietest: [f32; SLOTS],
+    /// The quietest level of the current quarter second so far, and how many levels it holds.
+    slot: f32,
+    in_slot: u32,
+}
+
+impl History {
+    const EMPTY: Self = Self { quietest: [f32::INFINITY; SLOTS], slot: f32::INFINITY, in_slot: 0 };
+
+    /// Takes in a level and returns the noise: the quietest level of the last 2 s.
+    fn add(&mut self, db: f32) -> f32 {
+        self.slot = self.slot.min(db);
+        self.in_slot += 1;
+        if self.in_slot == SLOT {
+            self.quietest.rotate_left(1);
+            self.quietest[SLOTS - 1] = std::mem::replace(&mut self.slot, f32::INFINITY);
+            self.in_slot = 0;
         }
+        self.quietest.iter().fold(self.slot, |a, &b| a.min(b))
     }
 }
 
@@ -112,10 +134,7 @@ pub struct Loudness<'a> {
     low_cut: LowCut,
     /// Sum of squares over the current hop.
     power: f32,
-    /// The quietest level of each recent quarter second, and of the current one so far.
-    quietest: [f32; SLOTS],
-    slot: f32,
-    in_slot: u32,
+    noise: History,
     peak: f32,
     shown: f32,
     memory: &'a Memory,
@@ -132,9 +151,7 @@ impl<'a> Loudness<'a> {
             mixed: 0,
             low_cut: LowCut::new(rate),
             power: 0.0,
-            quietest: memory.get().unwrap_or([f32::INFINITY; SLOTS]),
-            slot: f32::INFINITY,
-            in_slot: 0,
+            noise: memory.get(),
             peak: f32::NEG_INFINITY,
             shown: 0.0,
             memory,
@@ -169,21 +186,21 @@ impl<'a> Loudness<'a> {
             0.0
         } else {
             let db = 10.0 * power.log10();
-            self.slot = self.slot.min(db);
-            self.in_slot += 1;
-            if self.in_slot == SLOT {
-                self.quietest.rotate_left(1);
-                self.quietest[SLOTS - 1] = std::mem::replace(&mut self.slot, f32::INFINITY);
-                self.in_slot = 0;
-                self.memory.set(self.quietest);
-            }
-            let floor = self.quietest.iter().fold(self.slot, |a, &b| a.min(b));
+            let floor = self.noise.add(db);
             self.peak = db.max(self.peak - PEAK_FALL_DB);
             let span = (self.peak - floor - MARGIN_DB).clamp(MIN_SPAN_DB, MAX_SPAN_DB);
             ((db - floor - MARGIN_DB) / span).clamp(0.0, 1.0)
         };
         self.shown = if target > self.shown { target } else { target.max(self.shown * RELEASE) };
         (self.shown * 255.0).round() as u8
+    }
+}
+
+/// A take ends when its stream is dropped: the noise history it learned, down to the last
+/// part-filled quarter second, goes on to the next take.
+impl Drop for Loudness<'_> {
+    fn drop(&mut self) {
+        self.memory.set(self.noise);
     }
 }
 
@@ -310,6 +327,24 @@ mod tests {
         louder();
         let fourth = louder();
         assert!(fourth.iter().all(|&l| l == 0), "after 3 s of the louder room: {fourth:?}");
+    }
+
+    #[test]
+    fn takes_of_any_length_add_up_to_the_noise_history() {
+        let memory = Memory::default();
+        levels(&memory, &[hiss(0.0, 2.0)]);
+        // Five takes of 0.4 s in a room 30 dB louder: 2 s in all, though none fills two slots.
+        let louder = || {
+            let mut loudness = Loudness::new(RATE, 1, &memory);
+            let mut out = Vec::new();
+            loudness.feed(&hiss(0.02, 0.4), |l| out.push(l));
+            out
+        };
+        for _ in 0..5 {
+            louder();
+        }
+        let next = louder();
+        assert!(next.iter().all(|&l| l == 0), "after 2 s of the louder room: {next:?}");
     }
 
     #[test]
