@@ -5,13 +5,14 @@ use anyhow::{anyhow, Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::bands::{Bands, BANDS};
+use crate::loudness::{Loudness, Memory};
 
 pub const TARGET_RATE: u32 = 16_000;
 
 enum Cmd {
-    Start(Sender<[u8; BANDS]>),
+    Start(Sender<Level>),
     Stop(Sender<Result<Vec<u8>>>),
 }
 
@@ -30,9 +31,9 @@ impl Recorder {
         Self { tx }
     }
 
-    /// Starts capturing. The pill's band levels (bands.rs), 15 sets a second, arrive on the
-    /// returned receiver, oldest first.
-    pub fn start(&self) -> Result<Receiver<[u8; BANDS]>> {
+    /// Starts capturing. The pill's levels (loudness.rs), 60 a second, arrive on the returned
+    /// receiver, oldest first.
+    pub fn start(&self) -> Result<Receiver<Level>> {
         let (ltx, lrx) = mpsc::channel();
         self.tx.send(Cmd::Start(ltx)).map_err(|_| anyhow!("audio thread gone"))?;
         Ok(lrx)
@@ -47,7 +48,8 @@ impl Recorder {
 }
 
 struct Active {
-    _stream: cpal::Stream,
+    /// Keeps the input running until dropped: the microphone's stream, or a test recording.
+    _input: Box<dyn std::any::Any>,
     samples: Arc<Mutex<Vec<f32>>>,
     rate: u32,
     channels: u16,
@@ -57,9 +59,9 @@ fn audio_thread(rx: Receiver<Cmd>) {
     let mut active: Option<Active> = None;
     while let Ok(cmd) = rx.recv() {
         match cmd {
-            Cmd::Start(bands_tx) => {
+            Cmd::Start(levels_tx) => {
                 active = None; // drop any previous stream
-                match start_stream(bands_tx) {
+                match start_stream(levels_tx) {
                     Ok(a) => active = Some(a),
                     Err(e) => log::error!("could not start microphone: {e:#}"),
                 }
@@ -78,19 +80,110 @@ fn audio_thread(rx: Receiver<Cmd>) {
     }
 }
 
-fn start_stream(bands_tx: Sender<[u8; BANDS]>) -> Result<Active> {
+/// One level for the pill: when it was measured, in ms since the Unix epoch, and how loud the
+/// voice was then, from 0 (only the room) to 255 (full height).
+pub type Level = (u64, u8);
+
+/// The room's noise, learned in one take and carried into the next.
+static NOISE: Memory = Memory::new();
+
+fn start_stream(levels_tx: Sender<Level>) -> Result<Active> {
     let samples = Arc::new(Mutex::new(Vec::<f32>::with_capacity(48_000 * 30)));
     let sink = samples.clone();
-    let (stream, rate, channels) = open_input_with(move |rate, channels| {
-        let mut bands = Bands::new(rate, channels);
+    let make = move |rate, channels| {
+        let mut loudness = Loudness::new(rate, channels, &NOISE);
         move |data: &[f32]| {
             sink.lock().unwrap().extend_from_slice(data);
-            bands.feed(data, |levels| {
-                let _ = bands_tx.send(levels);
+            loudness.feed(data, |level| {
+                let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+                let _ = levels_tx.send((now.as_millis() as u64, level));
             });
         }
-    })?;
-    Ok(Active { _stream: stream, samples, rate, channels })
+    };
+    #[cfg(debug_assertions)]
+    if let Some(path) = test_take::recording() {
+        let (input, rate, channels) = test_take::play(&path, make)?;
+        return Ok(Active { _input: Box::new(input), samples, rate, channels });
+    }
+    let (stream, rate, channels) = open_input_with(make)?;
+    Ok(Active { _input: Box::new(stream), samples, rate, channels })
+}
+
+/// Development builds only: `STFU_TEST_TAKE=speech.wav` plays that file into each take instead
+/// of the microphone, at the pace a microphone would deliver it, so the pill can be checked end
+/// to end without anyone talking. lib.rs starts and ends the take on its own.
+#[cfg(debug_assertions)]
+pub mod test_take {
+    use anyhow::{Context, Result};
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    /// Frames per callback, as a microphone at 48 kHz commonly delivers them.
+    const CHUNK: usize = 512;
+
+    pub fn recording() -> Option<PathBuf> {
+        std::env::var_os("STFU_TEST_TAKE").map(PathBuf::from)
+    }
+
+    /// The recording's length.
+    pub fn length() -> Option<Duration> {
+        let reader = hound::WavReader::open(recording()?).ok()?;
+        Some(Duration::from_secs_f64(reader.duration() as f64 / reader.spec().sample_rate as f64))
+    }
+
+    /// Stops the playback when dropped, as dropping a microphone stream stops it.
+    pub struct Playing(Arc<AtomicBool>);
+
+    impl Drop for Playing {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    pub fn play<F: FnMut(&[f32]) + Send + 'static>(
+        path: &PathBuf,
+        make: impl FnOnce(u32, u16) -> F,
+    ) -> Result<(Playing, u32, u16)> {
+        let mut reader = hound::WavReader::open(path).with_context(|| format!("opening {}", path.display()))?;
+        let spec = reader.spec();
+        let samples: Vec<f32> = match spec.sample_format {
+            hound::SampleFormat::Float => reader.samples::<f32>().collect::<Result<_, _>>()?,
+            hound::SampleFormat::Int => {
+                let scale = (1u64 << (spec.bits_per_sample - 1)) as f32;
+                reader.samples::<i32>().map(|s| s.map(|s| s as f32 / scale)).collect::<Result<_, _>>()?
+            }
+        };
+        let (rate, channels) = (spec.sample_rate, spec.channels);
+        let mut on_data = make(rate, channels);
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        std::thread::spawn(move || {
+            let start = Instant::now();
+            let wall = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+            log::info!("test take: playing {rate} Hz x{channels}, sample 0 at {} ms", wall.as_millis());
+            let per_chunk = CHUNK * channels as usize;
+            for (n, chunk) in samples.chunks(per_chunk).enumerate() {
+                // A microphone hands over a buffer once it is full: wait for the chunk's last frame.
+                let due = Duration::from_secs_f64(((n + 1) * CHUNK) as f64 / rate as f64);
+                if let Some(wait) = due.checked_sub(start.elapsed()) {
+                    std::thread::sleep(wait);
+                }
+                if stopped.load(Ordering::SeqCst) {
+                    return;
+                }
+                on_data(chunk);
+            }
+            // Then the room's silence, until the take ends.
+            let quiet = vec![0.0001f32; per_chunk];
+            while !stopped.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_secs_f64(CHUNK as f64 / rate as f64));
+                on_data(&quiet);
+            }
+        });
+        Ok((Playing(stop), rate, channels))
+    }
 }
 
 /// Opens the default microphone and calls `on_data` with its samples as f32, interleaved at the

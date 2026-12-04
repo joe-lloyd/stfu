@@ -1,6 +1,6 @@
 # stfu
 
-Hold a key, talk, release. Your speech is transcribed, cleaned up by an LLM (fillers removed, punctuation fixed, lists turned into bullets), and pasted wherever your cursor is. A small floating pill shows your voice as bars while you speak. The tray's Pill menu picks how: Pulse (the bars swell with your voice), Spectrum (each bar is one pitch), Ripple (your voice runs outwards from the centre) or Meter (louder lights more bars). Each style measures your voice against its own recent range, so the bars fill the pill however quietly you talk, and a microphone's hum stays out.
+Hold a key, talk, release. Your speech is transcribed, cleaned up by an LLM (fillers removed, punctuation fixed, lists turned into bullets), and pasted wherever your cursor is. A small floating pill shows your voice as bars while you speak, 60 times a second: each syllable lifts the centre the moment you say it and ripples out to the edges. The bars measure your voice against the room's noise and your own recent loudness, so they fill the pill however quietly you talk, and a microphone's hum stays out.
 
 MVP scope. See `SPEC.md` for the full feature spec this grows towards.
 
@@ -64,6 +64,8 @@ pnpm install --ignore-scripts
 pnpm tauri dev          # run
 pnpm tauri build        # produce .app/.dmg (macOS) or .msi/.exe (Windows)
 ```
+
+`python3 scripts/pill-check.py` checks the recording pill on a Mac with no one talking. It speaks a few sentences with `say`, plays them into a debug build at three microphone levels in place of the microphone, and fails if the bars trail the voice by more than 50 ms, stay low while speaking, or move between sentences.
 
 ### Dictation languages
 
