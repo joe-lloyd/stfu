@@ -33,7 +33,7 @@ pub fn save_config(
     mut cfg: Config,
 ) -> Result<(), String> {
     // The hotkey is owned by `set_hotkey`, which applies it live, the dictionary by
-    // `set_dictionary` and STFU mode by `set_stfu`; a save from a window that loaded the config
+    // `set_dictionary`, STFU mode by `set_stfu` and the pill's style by the tray; a save from a window that loaded the config
     // earlier must not put old values back. Read and written under one lock, so a tray change
     // in between is not lost. The menus are updated after the lock is released.
     {
@@ -42,6 +42,7 @@ pub fn save_config(
         cfg.hotkey_rev = live.hotkey_rev;
         cfg.dictionary = live.dictionary.clone();
         cfg.stfu = live.stfu.clone();
+        cfg.pill_style = live.pill_style.clone();
         cfg.save().map_err(|e| format!("{e:#}"))?;
         *live = cfg.clone();
     }
@@ -681,15 +682,15 @@ pub fn set_stfu(app: tauri::AppHandle, state: State<'_, SharedConfig>, on: bool,
 }
 
 /// What the pill saw during one recording, sent when the recording ends. A pill that drew no
-/// frames or got no band heights while the microphone was live shows up here instead of only on screen.
+/// frames or got no band levels while the microphone was live shows up here instead of only on screen.
 #[derive(Debug, serde::Deserialize)]
 pub struct PillReport {
     ms: f64,
-    /// Redraws with new band heights (about 15 a second).
+    /// Redraws with new bar heights (about 15 a second).
     frames: u32,
-    /// Sets of band heights received.
+    /// Sets of band levels received.
     levels: u32,
-    /// Loudest band height (0..1).
+    /// Loudest band level in dB below full scale, -120 for nothing.
     peak: f32,
     /// Height in px of the tallest bar measured during the take (2 = flat line).
     #[serde(default)]
@@ -701,7 +702,7 @@ pub struct PillReport {
 pub fn pill_report(report: PillReport) {
     let fps = if report.ms > 0.0 { report.frames as f64 * 1000.0 / report.ms } else { 0.0 };
     log::info!(
-        "pill: {:.0} ms recording, {} redraws ({fps:.0}/s), {} band sets, loudest band {:.2}, tallest bar {:.0}px, page {}",
+        "pill: {:.0} ms recording, {} redraws ({fps:.0}/s), {} band sets, loudest band {:.0} dB, tallest bar {:.0}px, page {}",
         report.ms,
         report.frames,
         report.levels,

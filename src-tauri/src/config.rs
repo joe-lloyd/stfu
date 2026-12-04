@@ -100,6 +100,28 @@ pub struct Config {
     /// STFU mode: condense a ramble to its points instead of keeping every word.
     #[serde(default)]
     pub stfu: StfuConfig,
+    /// How the pill draws the voice while recording: a name from `PILL_STYLES`, picked in the
+    /// tray. The pill (src/voice.ts) draws "pulse" for a name it does not know.
+    #[serde(default = "default_pill_style")]
+    pub pill_style: String,
+}
+
+/// The pill's styles as the tray lists them: the name saved in the config and the menu label.
+pub const PILL_STYLES: [(&str, &str); 4] = [
+    ("pulse", "Pulse: the bars swell with your voice"),
+    ("spectrum", "Spectrum: each bar is one pitch"),
+    ("ripple", "Ripple: your voice runs outwards"),
+    ("meter", "Meter: louder lights more bars"),
+];
+
+fn default_pill_style() -> String {
+    PILL_STYLES[0].0.to_string()
+}
+
+/// The pill menu's title: "Pill: Pulse".
+pub fn pill_menu_title(style: &str) -> String {
+    let label = PILL_STYLES.iter().find(|(name, _)| *name == style).unwrap_or(&PILL_STYLES[0]).1;
+    format!("Pill: {}", label.split(':').next().unwrap_or(label))
 }
 
 /// STFU mode condenses what was said to its points (see llm.rs). It can be on for every take, or
@@ -321,6 +343,7 @@ impl Default for Config {
             meeting: MeetingConfig::default(),
             dictionary: Vec::new(),
             stfu: StfuConfig::default(),
+            pill_style: default_pill_style(),
         }
     }
 }

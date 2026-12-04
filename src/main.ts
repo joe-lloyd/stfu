@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { BANDS, type Levels, parseLevels, parseStyle, type Style, Voice } from "./voice";
 
 type Phase = "idle" | "recording" | "processing" | "done" | "error";
 interface StateEvent { phase: Phase; message?: string }
@@ -7,7 +8,7 @@ interface StateEvent { phase: Phase; message?: string }
 declare global {
   interface Window {
     /** Design/debug aid: drive the pill from the browser console or a preview without Tauri. */
-    __stfuDemo: (phase: Phase, message?: string, stfu?: boolean) => void;
+    __stfuDemo: (phase: Phase, message?: string, stfu?: boolean, style?: Style) => void;
   }
 }
 
@@ -26,34 +27,22 @@ const wave = byId("wave");
 // again, while the script went on drawing into it unseen. Elements go through the same path as
 // the rest of the pill, which always repaints.
 //
-// While recording the wave is an equalizer: the app sends the shape of the voice across 8
-// frequency bands, 15 times a second (bands.rs), and every bar shows one band. The bands are
-// measured against the loudest of late, not against full volume, so speech fills the bars at any
-// voice or microphone level. The lowest band is the
-// centre bar and the rest mirror outwards, so a vowel lifts the middle and an "s" the edges. The
-// two bars of a mirrored pair always match, so each pair is one element with a bar masked out at
-// each end (index.html), and a message touches at most 8 elements. Heights snap to whole screen pixels and
-// a pair that has not moved a pixel is not touched, so silence costs nothing. Bars move by
-// `transform` only: no layout or repaint, only GPU layers move. Nothing scrolls, so late or
-// bunched messages cannot leave gaps; the bars just show the newest heights. MEASURED in Chromium
-// at 4x CPU slowdown against the scrolling wave this replaced: see the pull request that added it.
+// While recording, each pair of bars is drawn from the voice's level in one frequency band
+// (bands.rs), lowest band in the centre, 15 times a second; voice.ts turns the levels into
+// heights in the style picked in the tray. The two bars of a mirrored pair always match, so each
+// pair is one element with a bar masked out at each end (index.html), and a message touches at
+// most 8 elements. Heights snap to whole screen pixels and a pair that has not moved a pixel is
+// not touched, so silence costs nothing. Bars move by `transform` only: no layout or repaint,
+// only GPU layers move. The bars show the newest heights, so late or bunched messages cannot
+// leave gaps. MEASURED in Chromium at 4x CPU slowdown against the scrolling wave this replaced:
+// see the pull request that added the equalizer.
 
-/** Frequency bands per message (bands.rs `BANDS`). */
-const BANDS = 8;
 /** px from one bar to the next. */
 const PITCH = 8;
 /** Bar width in px (index.html `#wave i`, the mask's size). */
 const BAR = 4;
 /** Thinnest bar, as a fraction of the bar's full height: a dot, never nothing. */
 const MIN_HEIGHT = 0.06;
-
-/** One message: each band's height from 0 (silence) to 255 (full), lowest band first. */
-type Heights = readonly number[];
-
-function parseHeights(payload: unknown): Heights | null {
-  if (!Array.isArray(payload) || payload.length !== BANDS) return null;
-  return payload.every((h) => typeof h === "number" && h >= 0 && h <= 255) ? payload : null;
-}
 
 const pairs: HTMLElement[] = [];
 for (let k = 0; k < BANDS; k++) {
@@ -62,6 +51,7 @@ for (let k = 0; k < BANDS; k++) {
   pairs.push(pair);
 }
 
+const voice = new Voice();
 let phase: Phase = "idle";
 let stfu = false;     // this take is condensed (STFU mode); set before "recording" and on each switch
 let steps = 0;        // screen pixels in a full-height bar, which heights snap to; 0 until laid out
@@ -71,9 +61,9 @@ let framePending = false;
 
 // What this recording looked like from in here, reported to the log when it ends. A webview the
 // OS has suspended draws nothing and hears no bands; the log then says so.
-const take = { active: false, start: 0, frames: 0, levels: 0, peak: 0, visibility: "", tallest: 0 };
+const take = { active: false, start: 0, frames: 0, levels: 0, peak: -120, visibility: "", tallest: 0 };
 function startReport() {
-  Object.assign(take, { active: true, start: performance.now(), frames: 0, levels: 0, peak: 0, visibility: document.visibilityState, tallest: 0 });
+  Object.assign(take, { active: true, start: performance.now(), frames: 0, levels: 0, peak: -120, visibility: document.visibilityState, tallest: 0 });
 }
 document.addEventListener("visibilitychange", () => { if (take.active) take.visibility += `>${document.visibilityState}`; });
 function sendReport() {
@@ -101,11 +91,11 @@ function layout(): boolean {
   return true;
 }
 
-/** Shows one message's band heights, touching only the pairs that moved a screen pixel. */
-function draw(heights: Heights) {
+/** Shows each pair's height (0 to 1, centre first), touching only the pairs that moved a pixel. */
+function draw(heights: readonly number[]) {
   const lowest = Math.round(MIN_HEIGHT * steps);
   heights.forEach((h, k) => {
-    const n = Math.max(lowest, Math.round((h / 255) * steps));
+    const n = Math.max(lowest, Math.round(h * steps));
     if (n === shown[k]) return;
     shown[k] = n;
     pairs[k].style.transform = scales[n];
@@ -145,6 +135,7 @@ function enter(next: Phase, message?: string) {
   phase = next;
   showMessage(next, message);
   if (next === "recording") {
+    voice.restart();
     // Measured again each take: the pill may have moved to a screen with another pixel density.
     steps = 0;
     releaseBars();
@@ -157,17 +148,24 @@ function enter(next: Phase, message?: string) {
   }
 }
 
-function onHeights(heights: Heights) {
+function onLevels(levels: Levels) {
   if (take.active) {
     take.levels++;
-    take.peak = Math.max(take.peak, ...heights.map((h) => h / 255));
+    take.peak = Math.max(take.peak, ...levels);
   }
+  // Read even before the bars can be drawn, so the style keeps learning the voice's range.
+  const heights = voice.next(levels);
   if (phase === "recording" && layout()) draw(heights);
 }
 
 listen<unknown>("bands", (e) => {
-  const heights = parseHeights(e.payload);
-  if (heights) onHeights(heights);
+  const levels = parseLevels(e.payload);
+  if (levels) onLevels(levels);
+});
+
+// Sent as a take starts and when a style is picked in the tray, which may be mid-take.
+listen<unknown>("pill-style", (e) => {
+  voice.style = parseStyle(e.payload);
 });
 
 // "stfu" or "clean": sent as a take starts and each time the switch key flips it.
@@ -189,22 +187,19 @@ listen<StateEvent>("state", (e) => {
   enter(next, e.payload.message);
 });
 
-// window.__stfuDemo("recording" | "processing" | "done" | "error", message?, stfu?)
+// window.__stfuDemo("recording" | "processing" | "done" | "error", message?, stfu?, style?)
 let demoTimer: number | undefined;
-window.__stfuDemo = (p, m, s) => {
+window.__stfuDemo = (p, m, s, style) => {
   if (demoTimer) { clearInterval(demoTimer); demoTimer = undefined; }
   stfu = !!s;
+  if (style) voice.style = parseStyle(style);
   enter(p, m);
   if (p === "recording") {
-    // Random bands, smoothed like bands.rs, louder low than high.
-    const level = new Array<number>(BANDS).fill(0);
+    // Syllables about four a second over a quiet room, in dB as bands.rs sends them.
+    let t = 0;
     demoTimer = window.setInterval(() => {
-      const voiced = Math.random() < 0.7;
-      for (let k = 0; k < BANDS; k++) {
-        const target = voiced ? Math.random() * 255 * (1 - k / 10) : 0;
-        level[k] = target > level[k] ? level[k] + (target - level[k]) * 0.5 : Math.max(target, level[k] * 0.8);
-      }
-      onHeights(level.map(Math.round));
+      const syllable = Math.max(0, Math.sin(t++ * 1.7)) * (Math.random() < 0.85 ? 1 : 0);
+      onLevels(Array.from({ length: BANDS }, (_, k) => -75 + Math.random() * 3 + syllable * (50 - 3 * k + Math.random() * 12)));
     }, 1000 / 15);
   }
 };
