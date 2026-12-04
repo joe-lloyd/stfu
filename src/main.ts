@@ -29,8 +29,8 @@ const wave = byId("wave");
 // While recording the wave is an equalizer: the app sends how loud the voice is in 8 frequency
 // bands, 15 times a second (bands.rs), and every bar shows one band. The lowest band is the
 // centre bar and the rest mirror outwards, so a vowel lifts the middle and an "s" the edges. The
-// two bars of a mirrored pair always match, so each pair is one element, its ::before and ::after
-// (index.html), and a message touches at most 8 elements. Heights snap to whole screen pixels and
+// two bars of a mirrored pair always match, so each pair is one element with a bar masked out at
+// each end (index.html), and a message touches at most 8 elements. Heights snap to whole screen pixels and
 // a pair that has not moved a pixel is not touched, so silence costs nothing. Bars move by
 // `transform` only: no layout or repaint, only GPU layers move. Nothing scrolls, so late or
 // bunched messages cannot leave gaps; the bars just show the newest heights. MEASURED in Chromium
@@ -40,7 +40,7 @@ const wave = byId("wave");
 const BANDS = 8;
 /** px from one bar to the next. */
 const PITCH = 8;
-/** Bar width in px (index.html `#wave i::before`). */
+/** Bar width in px (index.html `#wave i`, the mask's size). */
 const BAR = 4;
 /** Thinnest bar, as a fraction of the bar's full height: a dot, never nothing. */
 const MIN_HEIGHT = 0.06;
@@ -58,7 +58,6 @@ function parseHeights(payload: unknown): Heights | null {
 const pairs: HTMLElement[] = [];
 for (let k = 0; k < BANDS; k++) {
   const pair = wave.appendChild(document.createElement("i"));
-  if (k === 0) pair.className = "mid";
   pair.style.setProperty("--k", String(k));
   pairs.push(pair);
 }
