@@ -1,6 +1,8 @@
-//! The pill's equalizer: how loud the voice is in eight frequency bands, 15 times a second.
-//! Plain arithmetic on samples, so it runs inside the microphone callback and its tests need no
-//! device.
+//! The pill's equalizer: the shape of the voice across eight frequency bands, 15 times a second.
+//! The bars show the shape, not the volume: each band is measured against the loudest band of
+//! the last second or so, so speech fills the bars at any voice or microphone level, and a noise
+//! gate keeps the room's hiss flat. Plain arithmetic on samples, so it runs inside the microphone
+//! callback and its tests need no device.
 
 /// Frequency bands. The pill draws the lowest in its centre and mirrors the rest outwards.
 pub const BANDS: usize = 8;
@@ -10,11 +12,23 @@ const PER_SECOND: u32 = 15;
 const CENTRES: [f32; BANDS] = [150.0, 254.0, 430.0, 729.0, 1235.0, 2091.0, 3542.0, 6000.0];
 /// Bandwidth of each filter: about two thirds of an octave, so neighbouring bands just meet.
 const Q: f32 = 1.9;
-/// Boost per band in dB. A voice carries less energy the higher the band; with these, the
-/// loudest tenth of normal speech at a normal microphone level fills about 85% of each bar.
+/// Boost per band in dB. A voice carries less energy the higher the band; these even its bands
+/// out, so the high ones still show (measured on recorded speech).
 const GAIN_DB: [f32; BANDS] = [24.7, 25.7, 27.2, 28.4, 32.0, 35.4, 38.2, 38.9];
-/// How far a bar moves towards a louder band in one step.
-const ATTACK: f32 = 0.5;
+/// How much of the loudest band of late fills a bar: below 1, so the loudest moments reach the top.
+const FILL: f32 = 0.8;
+/// How much of that loudest band is remembered from one step to the next: it fades by half in
+/// about 0.9 s, so after a loud word the bars soon fill again for quieter speech.
+const FADE: f32 = 0.95;
+/// How much louder than the room's noise a step must be to count as sound picked up: 10 dB.
+const GATE: f32 = 10.0;
+/// How fast the estimate of the room's noise creeps up per step when nothing is quieter: about
+/// 2 dB a second, so it follows a fan switching on but stays at the floor between words.
+const NOISE_RISE: f32 = 1.03;
+/// Mean square below which a step is digital silence, as microphones send while starting up.
+const SILENCE: f32 = 1e-9;
+/// How far a bar moves towards a taller target in one step.
+const ATTACK: f32 = 0.6;
 /// How much of its height a bar keeps in one step when its band gets quieter. Together with
 /// `ATTACK`, bars rise quickly and settle slowly, so they follow syllables without flickering.
 const RELEASE: f32 = 0.8;
@@ -62,9 +76,16 @@ pub struct Bands {
     /// The current frame's samples summed so far, and how many there are.
     mix: f32,
     mixed: usize,
+    /// The current step's sum of squared samples, all bands together.
+    power: f32,
     filters: [BandPass; BANDS],
     energy: [f32; BANDS],
     gain: [f32; BANDS],
+    /// The room's noise as a mean square, learned from the quietest steps; infinite until the
+    /// first step with sound.
+    noise: f32,
+    /// The loudest band of late, which fills a bar.
+    loudest: f32,
     shown: [f32; BANDS],
 }
 
@@ -77,16 +98,19 @@ impl Bands {
             left: window,
             mix: 0.0,
             mixed: 0,
+            power: 0.0,
             filters: CENTRES.map(|centre| BandPass::new(centre, rate)),
             energy: [0.0; BANDS],
             gain: GAIN_DB.map(|db| 10f32.powf(db / 20.0)),
+            noise: f32::INFINITY,
+            loudest: 0.0,
             shown: [0.0; BANDS],
         }
     }
 
     /// Takes the next samples and calls `emit` with each set of heights that is now complete,
-    /// oldest first: one byte per band, lowest band first, from 0 for silence to 255 for a full
-    /// bar.
+    /// oldest first: one byte per band, lowest band first, from 0 for nothing picked up to 255
+    /// for a full bar.
     pub fn feed(&mut self, data: &[f32], mut emit: impl FnMut([u8; BANDS])) {
         for &sample in data {
             self.mix += if sample.is_finite() { sample } else { 0.0 };
@@ -97,6 +121,7 @@ impl Bands {
             let x = self.mix / self.channels as f32;
             self.mix = 0.0;
             self.mixed = 0;
+            self.power += x * x;
             for (filter, energy) in self.filters.iter_mut().zip(&mut self.energy) {
                 let y = filter.next(x);
                 *energy += y * y;
@@ -109,15 +134,34 @@ impl Bands {
         }
     }
 
-    /// Closes a window: each band's loudness, boosted, curved so quiet speech still shows, and
-    /// smoothed into a bar height.
+    /// Closes a window: each band's loudness, boosted and curved, measured against the loudest
+    /// band of late, and smoothed into a bar height. Steps the noise gate keeps out go to zero.
     fn heights(&mut self) -> [u8; BANDS] {
-        let mut out = [0u8; BANDS];
-        let bands = self.energy.iter_mut().zip(&self.gain).zip(&mut self.shown).zip(&mut out);
-        for (((energy, gain), shown), byte) in bands {
-            let rms = (*energy / self.window as f32).sqrt();
+        let window = self.window as f32;
+        let power = self.power / window;
+        self.power = 0.0;
+        // The noise follows the quietest steps down at once and creeps up slowly, so it settles
+        // at the floor between words. Digital silence says nothing about the room.
+        let live = power > SILENCE;
+        if live {
+            self.noise = if power < self.noise { power } else { self.noise * NOISE_RISE };
+        }
+        let picked_up = live && power > self.noise * GATE;
+
+        let mut level = [0f32; BANDS];
+        for ((energy, gain), level) in self.energy.iter_mut().zip(&self.gain).zip(&mut level) {
+            *level = ((*energy / window).sqrt() * gain).powf(0.65);
             *energy = 0.0;
-            let target = (rms * gain).powf(0.65).min(1.0);
+        }
+        let loudest = level.iter().fold(0f32, |a, &b| a.max(b));
+        if picked_up {
+            self.loudest = if loudest > self.loudest { loudest } else { loudest.max(self.loudest * FADE) };
+        }
+        let full = self.loudest * FILL;
+
+        let mut out = [0u8; BANDS];
+        for ((level, shown), byte) in level.iter().zip(&mut self.shown).zip(&mut out) {
+            let target = if picked_up && full > 0.0 { (level / full).min(1.0) } else { 0.0 };
             *shown = if target > *shown { *shown + (target - *shown) * ATTACK } else { target.max(*shown * RELEASE) };
             *byte = (*shown * 255.0).round() as u8;
         }
@@ -129,54 +173,95 @@ impl Bands {
 mod tests {
     use super::*;
 
-    /// `seconds` of a sine at `freq` Hz, the same on every channel, interleaved.
-    fn tone(freq: f32, amp: f32, rate: u32, channels: u16, seconds: f32) -> Vec<f32> {
-        let frames = (rate as f32 * seconds) as usize;
-        (0..frames)
-            .flat_map(|i| {
-                let v = amp * (std::f32::consts::TAU * freq * i as f32 / rate as f32).sin();
-                std::iter::repeat_n(v, channels as usize)
+    const RATE: u32 = 48_000;
+
+    /// `seconds` of a sine at `freq` Hz, mono.
+    fn tone(freq: f32, amp: f32, seconds: f32) -> Vec<f32> {
+        let n = (RATE as f32 * seconds) as usize;
+        (0..n).map(|i| amp * (std::f32::consts::TAU * freq * i as f32 / RATE as f32).sin()).collect()
+    }
+
+    /// `seconds` of white noise, like a quiet room through a laptop microphone.
+    fn hiss(amp: f32, seconds: f32) -> Vec<f32> {
+        let mut state = 0x2545_f491_u32;
+        let n = (RATE as f32 * seconds) as usize;
+        (0..n)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                amp * (state as f32 / u32::MAX as f32 * 2.0 - 1.0)
             })
             .collect()
     }
 
-    fn heights(bands: &mut Bands, audio: &[f32], chunk: usize) -> Vec<[u8; BANDS]> {
+    /// Adds `b` on top of `a`, sample by sample.
+    fn mixed(a: &[f32], b: &[f32]) -> Vec<f32> {
+        a.iter().zip(b).map(|(x, y)| x + y).collect()
+    }
+
+    fn heights(bands: &mut Bands, audio: &[f32]) -> Vec<[u8; BANDS]> {
         let mut out = Vec::new();
-        for c in audio.chunks(chunk) {
+        for c in audio.chunks(512) {
             bands.feed(c, |h| out.push(h));
         }
         out
     }
 
+    /// A tone after a moment of the room's hiss, as a word after the hotkey goes down: the bars
+    /// it settles on.
+    fn settled(freq: f32, amp: f32) -> [u8; BANDS] {
+        let mut bands = Bands::new(RATE, 1);
+        let mut audio = hiss(0.001, 0.5);
+        audio.extend(mixed(&tone(freq, amp, 1.0), &hiss(0.001, 1.0)));
+        *heights(&mut bands, &audio).last().unwrap()
+    }
+
     #[test]
     fn heights_come_fifteen_a_second_however_buffers_are_sized() {
         let mut bands = Bands::new(48_000, 2);
-        let out = heights(&mut bands, &tone(440.0, 0.05, 48_000, 2, 1.0), 941);
-        assert_eq!(out.len(), 15);
+        let stereo: Vec<f32> = tone(440.0, 0.05, 1.0).iter().flat_map(|&s| [s, s]).collect();
+        let mut count = 0;
+        for c in stereo.chunks(941) {
+            bands.feed(c, |_| count += 1);
+        }
+        assert_eq!(count, 15);
     }
 
     #[test]
     fn a_low_voice_fills_the_middle_and_a_hiss_the_edges() {
-        let settled = |freq: f32| {
-            let mut bands = Bands::new(48_000, 1);
-            *heights(&mut bands, &tone(freq, 0.1, 48_000, 1, 1.0), 512).last().unwrap()
-        };
-        let low = settled(150.0);
-        let hiss = settled(6000.0);
-        assert!(low[0] == 255 && low[BANDS - 1] < 64, "150 Hz: {low:?}");
-        assert!(hiss[BANDS - 1] == 255 && hiss[0] < 64, "6 kHz: {hiss:?}");
+        let low = settled(150.0, 0.1);
+        let high = settled(6000.0, 0.1);
+        assert!(low[0] == 255 && low[BANDS - 1] < 100, "150 Hz: {low:?}");
+        assert!(high[BANDS - 1] == 255 && high[0] < 100, "6 kHz: {high:?}");
     }
 
     #[test]
-    fn bars_settle_to_nothing_after_speech_and_survive_bad_samples() {
-        let mut bands = Bands::new(16_000, 1);
-        let loud = heights(&mut bands, &tone(700.0, 0.05, 16_000, 1, 0.5), 160);
-        assert!(loud.last().unwrap()[3] > 200, "700 Hz: {:?}", loud.last());
-        let mut quiet = vec![0.0; 32_000];
-        quiet[100] = f32::NAN;
-        quiet[200] = f32::INFINITY;
-        let after = heights(&mut bands, &quiet, 160);
-        assert_eq!(after.len(), 30);
-        assert_eq!(*after.last().unwrap(), [0; BANDS]);
+    fn a_quiet_voice_fills_the_bars_like_a_loud_one() {
+        assert_eq!(settled(700.0, 0.005)[3], 255);
+        assert_eq!(settled(700.0, 0.5)[3], 255);
+    }
+
+    #[test]
+    fn the_rooms_hiss_stays_flat_even_after_a_silent_start() {
+        let mut bands = Bands::new(RATE, 1);
+        let mut audio = vec![0.0; RATE as usize / 3];
+        audio.extend(hiss(0.002, 2.0));
+        let out = heights(&mut bands, &audio);
+        assert!(out.iter().all(|h| *h == [0; BANDS]), "{out:?}");
+    }
+
+    #[test]
+    fn bars_settle_flat_after_speech_and_survive_bad_samples() {
+        let mut bands = Bands::new(RATE, 1);
+        let mut audio = hiss(0.001, 0.5);
+        audio.extend(mixed(&tone(700.0, 0.05, 0.5), &hiss(0.001, 0.5)));
+        let mut after = hiss(0.001, 2.0);
+        after[100] = f32::NAN;
+        after[200] = f32::INFINITY;
+        audio.extend(after);
+        let out = heights(&mut bands, &audio);
+        assert_eq!(out[14][3], 255, "{:?}", out[14]);
+        assert_eq!(*out.last().unwrap(), [0; BANDS]);
     }
 }
