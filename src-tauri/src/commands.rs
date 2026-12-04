@@ -33,7 +33,7 @@ pub fn save_config(
     mut cfg: Config,
 ) -> Result<(), String> {
     // The hotkey is owned by `set_hotkey`, which applies it live, the dictionary by
-    // `set_dictionary`, STFU mode by `set_stfu` and the pill's style by the tray; a save from a window that loaded the config
+    // `set_dictionary` and STFU mode by `set_stfu`; a save from a window that loaded the config
     // earlier must not put old values back. Read and written under one lock, so a tray change
     // in between is not lost. The menus are updated after the lock is released.
     {
@@ -42,7 +42,6 @@ pub fn save_config(
         cfg.hotkey_rev = live.hotkey_rev;
         cfg.dictionary = live.dictionary.clone();
         cfg.stfu = live.stfu.clone();
-        cfg.pill_style = live.pill_style.clone();
         cfg.save().map_err(|e| format!("{e:#}"))?;
         *live = cfg.clone();
     }
@@ -682,34 +681,51 @@ pub fn set_stfu(app: tauri::AppHandle, state: State<'_, SharedConfig>, on: bool,
 }
 
 /// What the pill saw during one recording, sent when the recording ends. A pill that drew no
-/// frames or got no band levels while the microphone was live shows up here instead of only on screen.
+/// frames, got no levels, or got them late while the microphone was live shows up here instead
+/// of only on screen.
 #[derive(Debug, serde::Deserialize)]
 pub struct PillReport {
     ms: f64,
-    /// Redraws with new bar heights (about 15 a second).
+    /// Redraws with new bar heights (about 60 a second while the voice moves).
     frames: u32,
-    /// Sets of band levels received.
+    /// Levels received.
     levels: u32,
-    /// Loudest band level in dB below full scale, -120 for nothing.
+    /// Highest level received (0..1).
     peak: f32,
+    /// How long levels took from the microphone to the page, in ms: median and slowest 5%.
+    #[serde(default)]
+    lag: [f64; 2],
     /// Height in px of the tallest bar measured during the take (2 = flat line).
     #[serde(default)]
     tallest: f32,
     visibility: String,
+    /// What the pill drew and when, sent only while a development build runs a test take.
+    #[cfg_attr(not(debug_assertions), allow(dead_code))]
+    #[serde(default)]
+    trace: Option<serde_json::Value>,
 }
 
 #[tauri::command]
 pub fn pill_report(report: PillReport) {
     let fps = if report.ms > 0.0 { report.frames as f64 * 1000.0 / report.ms } else { 0.0 };
     log::info!(
-        "pill: {:.0} ms recording, {} redraws ({fps:.0}/s), {} band sets, loudest band {:.0} dB, tallest bar {:.0}px, page {}",
+        "pill: {:.0} ms recording, {} redraws ({fps:.0}/s), {} levels arriving {:.0} ms after the microphone (slowest 5% {:.0} ms), highest {:.2}, tallest bar {:.0}px, page {}",
         report.ms,
         report.frames,
         report.levels,
+        report.lag[0],
+        report.lag[1],
         report.peak,
         report.tallest,
         report.visibility
     );
+    #[cfg(debug_assertions)]
+    if let (Some(trace), Some(path)) = (&report.trace, std::env::var_os("STFU_TEST_TRACE")) {
+        match std::fs::write(&path, trace.to_string()) {
+            Ok(()) => log::info!("pill trace written to {}", std::path::Path::new(&path).display()),
+            Err(e) => log::warn!("could not write the pill trace: {e}"),
+        }
+    }
 }
 
 #[derive(serde::Serialize)]
