@@ -6,7 +6,7 @@
 //! jump with each syllable and settle between them. Plain arithmetic on samples: it runs inside
 //! the microphone callback, and its tests need no device.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Mutex;
 
 /// Levels per second. Each is one message to the pill, which redraws on it.
 pub const PER_SECOND: u32 = 60;
@@ -33,23 +33,30 @@ const SLOTS: usize = 8;
 /// It says nothing about the room, so it is left out of the noise estimate.
 const SILENCE: f32 = 1e-10;
 
-/// The room's noise in dB, carried from one take to the next, so a take that starts mid-word
-/// shows it at once instead of first waiting for a pause to learn the noise from.
+/// The noise estimate's history, the quietest level of each recent quarter second, carried from
+/// one take to the next as if the takes were one recording. A take that starts mid-word then
+/// shows it at once, and the history still ages out after 2 s of recording, so a run of short
+/// takes in a louder room or on a noisier microphone learns the new noise as one long take does.
+///
+/// With nothing learned yet, the first take after launch, the first sound sets the estimate: a
+/// take that opens mid-word shows from the first pause between syllables on.
 #[derive(Default)]
-pub struct Memory(AtomicU32);
+pub struct Memory(Mutex<Option<[f32; SLOTS]>>);
 
 impl Memory {
     pub const fn new() -> Self {
-        Self(AtomicU32::new(0))
+        Self(Mutex::new(None))
     }
 
-    fn get(&self) -> Option<f32> {
-        let bits = self.0.load(Ordering::Relaxed);
-        (bits != 0).then(|| f32::from_bits(bits))
+    fn get(&self) -> Option<[f32; SLOTS]> {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn set(&self, floor: f32) {
-        self.0.store(floor.to_bits(), Ordering::Relaxed);
+    /// Never waits: the microphone's callback calls it, and a missed update costs a quarter second.
+    fn set(&self, quietest: [f32; SLOTS]) {
+        if let Ok(mut memory) = self.0.try_lock() {
+            *memory = Some(quietest);
+        }
     }
 }
 
@@ -117,7 +124,6 @@ pub struct Loudness<'a> {
 impl<'a> Loudness<'a> {
     pub fn new(rate: u32, channels: u16, memory: &'a Memory) -> Self {
         let hop = (rate / PER_SECOND).max(1) as usize;
-        let floor = memory.get().unwrap_or(f32::INFINITY);
         Self {
             channels: channels.max(1) as usize,
             hop,
@@ -126,7 +132,7 @@ impl<'a> Loudness<'a> {
             mixed: 0,
             low_cut: LowCut::new(rate),
             power: 0.0,
-            quietest: [floor; SLOTS],
+            quietest: memory.get().unwrap_or([f32::INFINITY; SLOTS]),
             slot: f32::INFINITY,
             in_slot: 0,
             peak: f32::NEG_INFINITY,
@@ -169,12 +175,10 @@ impl<'a> Loudness<'a> {
                 self.quietest.rotate_left(1);
                 self.quietest[SLOTS - 1] = std::mem::replace(&mut self.slot, f32::INFINITY);
                 self.in_slot = 0;
+                self.memory.set(self.quietest);
             }
             let floor = self.quietest.iter().fold(self.slot, |a, &b| a.min(b));
             self.peak = db.max(self.peak - PEAK_FALL_DB);
-            if self.in_slot == 0 {
-                self.memory.set(floor);
-            }
             let span = (self.peak - floor - MARGIN_DB).clamp(MIN_SPAN_DB, MAX_SPAN_DB);
             ((db - floor - MARGIN_DB) / span).clamp(0.0, 1.0)
         };
@@ -277,6 +281,35 @@ mod tests {
         // The next take starts with the voice already going: no room to learn the noise from.
         let out = levels(&memory, &[tone(200.0, 0.05, 0.5)]);
         assert!(out[0] >= 200, "{:?}", &out[..5]);
+    }
+
+    #[test]
+    fn the_first_take_after_launch_shows_speech_from_its_first_pause() {
+        // Syllables from the very first sample, with nothing learned: 150 ms of voice, 80 ms of
+        // room. The first syllable sets the noise estimate; the second shows in full.
+        let syllables: Vec<Vec<f32>> =
+            (0..4).flat_map(|_| [tone(200.0, 0.05, 0.15), hiss(0.0, 0.08)]).collect();
+        let out = levels(&Memory::default(), &syllables);
+        assert!(out[16..22].iter().all(|&l| l >= 240), "second syllable: {:?}", &out[..30]);
+    }
+
+    #[test]
+    fn short_takes_in_a_louder_room_learn_its_noise() {
+        let memory = Memory::default();
+        levels(&memory, &[hiss(0.0, 2.0)]);
+        // Then the room gets louder, and each take is a second long.
+        let louder = || {
+            let mut loudness = Loudness::new(RATE, 1, &memory);
+            let mut out = Vec::new();
+            loudness.feed(&hiss(0.02, 1.0), |l| out.push(l));
+            out
+        };
+        let first = louder();
+        assert!(first[..5].iter().any(|&l| l > 100), "the louder room at first: {:?}", &first[..5]);
+        louder();
+        louder();
+        let fourth = louder();
+        assert!(fourth.iter().all(|&l| l == 0), "after 3 s of the louder room: {fourth:?}");
     }
 
     #[test]
