@@ -1,6 +1,6 @@
 # stfu
 
-Hold a key, talk, release. Your speech is transcribed, cleaned up by an LLM (fillers removed, punctuation fixed, lists turned into bullets), and pasted wherever your cursor is. A small floating pill shows a live equalizer of your voice while you speak: low sounds lift the middle bars, an "s" lifts the edges.
+Hold a key, talk, release. Your speech is transcribed, cleaned up by an LLM (fillers removed, punctuation fixed, lists turned into bullets), and pasted wherever your cursor is. A small floating pill shows a live equalizer of your voice while you speak: low sounds lift the middle bars, an "s" lifts the edges. It shows the shape of the sound, not the volume, so the bars fill the pill however quietly you talk.
 
 MVP scope. See `SPEC.md` for the full feature spec this grows towards.
 

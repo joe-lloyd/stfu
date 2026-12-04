@@ -26,8 +26,10 @@ const wave = byId("wave");
 // again, while the script went on drawing into it unseen. Elements go through the same path as
 // the rest of the pill, which always repaints.
 //
-// While recording the wave is an equalizer: the app sends how loud the voice is in 8 frequency
-// bands, 15 times a second (bands.rs), and every bar shows one band. The lowest band is the
+// While recording the wave is an equalizer: the app sends the shape of the voice across 8
+// frequency bands, 15 times a second (bands.rs), and every bar shows one band. The bands are
+// measured against the loudest of late, not against full volume, so speech fills the bars at any
+// voice or microphone level. The lowest band is the
 // centre bar and the rest mirror outwards, so a vowel lifts the middle and an "s" the edges. The
 // two bars of a mirrored pair always match, so each pair is one element with a bar masked out at
 // each end (index.html), and a message touches at most 8 elements. Heights snap to whole screen pixels and
@@ -44,8 +46,6 @@ const PITCH = 8;
 const BAR = 4;
 /** Thinnest bar, as a fraction of the bar's full height: a dot, never nothing. */
 const MIN_HEIGHT = 0.06;
-/** Each pair's share of the full height: 1 in the centre, easing to 0.65 at the edges. */
-const WEIGHT = Array.from({ length: BANDS }, (_, k) => 0.5 + 0.5 * (0.3 + 0.7 * Math.pow(Math.cos((k / (BANDS - 1)) * Math.PI / 2), 1.2)));
 
 /** One message: each band's height from 0 (silence) to 255 (full), lowest band first. */
 type Heights = readonly number[];
@@ -105,7 +105,7 @@ function layout(): boolean {
 function draw(heights: Heights) {
   const lowest = Math.round(MIN_HEIGHT * steps);
   heights.forEach((h, k) => {
-    const n = Math.max(lowest, Math.round((h / 255) * WEIGHT[k] * steps));
+    const n = Math.max(lowest, Math.round((h / 255) * steps));
     if (n === shown[k]) return;
     shown[k] = n;
     pairs[k].style.transform = scales[n];
