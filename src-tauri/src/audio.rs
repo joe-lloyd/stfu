@@ -5,16 +5,13 @@ use anyhow::{anyhow, Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
+
+use crate::bands::{Bands, BANDS};
+
 pub const TARGET_RATE: u32 = 16_000;
 
-/// Levels per second of audio, one bar each on the pill (main.ts `LEVEL_MS` must match).
-const LEVELS_PER_SECOND: u32 = 30;
-/// Levels per message to the pill. Each message wakes the pill's page and redraws it; pairs halve
-/// that work, and the pill's scroll runs far enough behind the newest level to hide the wait.
-const LEVELS_PER_MESSAGE: usize = 2;
-
 enum Cmd {
-    Start(Sender<Vec<f32>>),
+    Start(Sender<[u8; BANDS]>),
     Stop(Sender<Result<Vec<u8>>>),
 }
 
@@ -33,9 +30,9 @@ impl Recorder {
         Self { tx }
     }
 
-    /// Starts capturing. Peak levels (0..1), one per 1/30 s of audio, arrive on the returned
-    /// receiver in pairs, oldest first.
-    pub fn start(&self) -> Result<Receiver<Vec<f32>>> {
+    /// Starts capturing. The pill's band heights (bands.rs), 15 sets a second, arrive on the
+    /// returned receiver, oldest first.
+    pub fn start(&self) -> Result<Receiver<[u8; BANDS]>> {
         let (ltx, lrx) = mpsc::channel();
         self.tx.send(Cmd::Start(ltx)).map_err(|_| anyhow!("audio thread gone"))?;
         Ok(lrx)
@@ -60,9 +57,9 @@ fn audio_thread(rx: Receiver<Cmd>) {
     let mut active: Option<Active> = None;
     while let Ok(cmd) = rx.recv() {
         match cmd {
-            Cmd::Start(level_tx) => {
+            Cmd::Start(bands_tx) => {
                 active = None; // drop any previous stream
-                match start_stream(level_tx) {
+                match start_stream(bands_tx) {
                     Ok(a) => active = Some(a),
                     Err(e) => log::error!("could not start microphone: {e:#}"),
                 }
@@ -81,16 +78,16 @@ fn audio_thread(rx: Receiver<Cmd>) {
     }
 }
 
-fn start_stream(level_tx: Sender<Vec<f32>>) -> Result<Active> {
+fn start_stream(bands_tx: Sender<[u8; BANDS]>) -> Result<Active> {
     let samples = Arc::new(Mutex::new(Vec::<f32>::with_capacity(48_000 * 30)));
     let sink = samples.clone();
     let (stream, rate, channels) = open_input_with(move |rate, channels| {
-        let mut levels = Levels::new(rate, channels);
+        let mut bands = Bands::new(rate, channels);
         move |data: &[f32]| {
             sink.lock().unwrap().extend_from_slice(data);
-            for batch in levels.feed(data) {
-                let _ = level_tx.send(batch);
-            }
+            bands.feed(data, |heights| {
+                let _ = bands_tx.send(heights);
+            });
         }
     })?;
     Ok(Active { _stream: stream, samples, rate, channels })
@@ -162,42 +159,6 @@ fn open_input_with<F: FnMut(&[f32]) + Send + 'static>(
     Ok((stream, rate, channels))
 }
 
-/// Turns the microphone's samples into the pill's levels: the peak of each 1/30 s of audio, by
-/// sample count rather than wall clock, so the pill gets an even 30 a second however the device
-/// sizes its buffers.
-struct Levels {
-    /// Interleaved samples per level.
-    window: usize,
-    left: usize,
-    peak: f32,
-    pending: Vec<f32>,
-}
-
-impl Levels {
-    fn new(rate: u32, channels: u16) -> Self {
-        let window = ((rate / LEVELS_PER_SECOND) as usize * channels.max(1) as usize).max(1);
-        Self { window, left: window, peak: 0.0, pending: Vec::with_capacity(LEVELS_PER_MESSAGE) }
-    }
-
-    /// Takes the next samples and returns the batches of levels that are now complete.
-    fn feed(&mut self, data: &[f32]) -> Vec<Vec<f32>> {
-        let mut out = Vec::new();
-        for &s in data {
-            self.peak = self.peak.max(s.abs());
-            self.left -= 1;
-            if self.left == 0 {
-                self.pending.push(self.peak);
-                self.peak = 0.0;
-                self.left = self.window;
-                if self.pending.len() == LEVELS_PER_MESSAGE {
-                    out.push(std::mem::replace(&mut self.pending, Vec::with_capacity(LEVELS_PER_MESSAGE)));
-                }
-            }
-        }
-        out
-    }
-}
-
 /// Whether a usable input device exists. On Windows a blocked microphone privacy setting shows up
 /// here, since the device cannot be opened for capture.
 pub fn input_device_available() -> bool {
@@ -264,23 +225,4 @@ fn encode_wav(samples: &[f32], rate: u32, channels: u16) -> Result<Vec<u8>> {
         w.finalize()?;
     }
     Ok(cursor.into_inner())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn levels_come_thirty_a_second_in_pairs_however_buffers_are_sized() {
-        // One second of 48 kHz stereo in odd-sized device buffers.
-        let mut levels = Levels::new(48_000, 2);
-        let audio: Vec<f32> = (0..96_000).map(|i| if i / 3200 == 7 { 0.5 } else { 0.01 }).collect();
-        let batches: Vec<Vec<f32>> = audio.chunks(941).flat_map(|c| levels.feed(c)).collect();
-        assert_eq!(batches.len(), 15);
-        assert!(batches.iter().all(|b| b.len() == 2));
-        let flat: Vec<f32> = batches.concat();
-        // Each level is the peak of its own 1/30 s: only the eighth one saw the loud stretch.
-        assert_eq!(flat[7], 0.5);
-        assert!(flat.iter().enumerate().all(|(i, l)| i == 7 || *l == 0.01));
-    }
 }

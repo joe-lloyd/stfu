@@ -1,4 +1,5 @@
 mod audio;
+mod bands;
 mod commands;
 mod config;
 mod dictionary;
@@ -849,7 +850,7 @@ fn pipeline_loop(
                     continue;
                 }
                 match recorder.start() {
-                    Ok(levels) => {
+                    Ok(bands) => {
                         recording = true;
                         holding.store(true, Ordering::SeqCst);
                         started_at = Instant::now();
@@ -864,8 +865,8 @@ fn pipeline_loop(
                         set_take_state(&app, take_no, "recording", None);
                         let app2 = app.clone();
                         std::thread::spawn(move || {
-                            while let Ok(batch) = levels.recv() {
-                                let _ = app2.emit_to(PILL, "level", batch);
+                            while let Ok(heights) = bands.recv() {
+                                let _ = app2.emit_to(PILL, "bands", heights);
                             }
                         });
                     }
