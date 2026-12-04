@@ -681,13 +681,15 @@ pub fn set_stfu(app: tauri::AppHandle, state: State<'_, SharedConfig>, on: bool,
 }
 
 /// What the pill saw during one recording, sent when the recording ends. A pill that drew no
-/// frames or got no levels while the microphone was live shows up here instead of only on screen.
+/// frames or got no band heights while the microphone was live shows up here instead of only on screen.
 #[derive(Debug, serde::Deserialize)]
 pub struct PillReport {
     ms: f64,
-    /// Redraws with new levels (about 15 a second: the scroll itself runs on the compositor).
+    /// Redraws with new band heights (about 15 a second).
     frames: u32,
+    /// Sets of band heights received.
     levels: u32,
+    /// Loudest band height (0..1).
     peak: f32,
     /// Height in px of the tallest bar measured during the take (2 = flat line).
     #[serde(default)]
@@ -699,7 +701,7 @@ pub struct PillReport {
 pub fn pill_report(report: PillReport) {
     let fps = if report.ms > 0.0 { report.frames as f64 * 1000.0 / report.ms } else { 0.0 };
     log::info!(
-        "pill: {:.0} ms recording, {} redraws ({fps:.0}/s), {} levels, peak {:.2}, tallest bar {:.0}px, page {}",
+        "pill: {:.0} ms recording, {} redraws ({fps:.0}/s), {} band sets, loudest band {:.2}, tallest bar {:.0}px, page {}",
         report.ms,
         report.frames,
         report.levels,

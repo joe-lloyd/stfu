@@ -4,52 +4,73 @@ import { listen } from "@tauri-apps/api/event";
 type Phase = "idle" | "recording" | "processing" | "done" | "error";
 interface StateEvent { phase: Phase; message?: string }
 
-const pill = document.getElementById("pill") as HTMLDivElement;
-const msg = document.getElementById("msg") as HTMLDivElement;
-const wave = document.getElementById("wave") as HTMLDivElement;
-const strip = document.getElementById("strip") as HTMLDivElement;
+declare global {
+  interface Window {
+    /** Design/debug aid: drive the pill from the browser console or a preview without Tauri. */
+    __stfuDemo: (phase: Phase, message?: string, stfu?: boolean) => void;
+  }
+}
+
+function byId(id: string): HTMLElement {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`pill: #${id} is missing`);
+  return el;
+}
+
+const pill = byId("pill");
+const msg = byId("msg");
+const wave = byId("wave");
 
 // The wave is plain elements, not a <canvas>. On macOS a canvas in this window could keep showing
 // an old frame (the last take's orange "processing" wave) after the window was hidden and shown
 // again, while the script went on drawing into it unseen. Elements go through the same path as
 // the rest of the pill, which always repaints.
 //
-// Every bar moves by `transform` only, so the page is never laid out or repainted while the wave
-// runs; only GPU layers move. While recording, the bars sit on a strip that scrolls left at a
-// steady one bar per level, run by a single animation the compositor plays by itself, so no
-// script runs per frame. Each level that arrives sets the height of one bar just out of sight on
-// the right, which the scroll then brings in. While processing and when done, the bars run on
-// CSS animations (index.html). MEASURED in a WKWebView with real levels: about a quarter of the
-// CPU of the old per-frame script (25 against 100 ms per second across WebKit's processes), and
-// the scroll no longer steps once per level.
+// While recording the wave is an equalizer: the app sends how loud the voice is in 8 frequency
+// bands, 15 times a second (bands.rs), and every bar shows one band. The lowest band is the
+// centre bar and the rest mirror outwards, so a vowel lifts the middle and an "s" the edges. The
+// two bars of a mirrored pair always match, so each pair is one element with a bar masked out at
+// each end (index.html), and a message touches at most 8 elements. Heights snap to whole screen pixels and
+// a pair that has not moved a pixel is not touched, so silence costs nothing. Bars move by
+// `transform` only: no layout or repaint, only GPU layers move. Nothing scrolls, so late or
+// bunched messages cannot leave gaps; the bars just show the newest heights. MEASURED in Chromium
+// at 4x CPU slowdown against the scrolling wave this replaced: see the pull request that added it.
 
-/** Bars visible across the wave. */
-const BARS = 32;
-/** Bars in the ring: the visible ones, plus room to wait out of sight on the right. */
-const RING = BARS + 14;
-/** The app sends a level this often (audio.rs, `LEVELS_PER_SECOND`). */
-const LEVEL_MS = 1000 / 30;
-/** How many levels the scroll runs behind the newest, which absorbs uneven delivery. */
-const LAG = 2.5;
+/** Frequency bands per message (bands.rs `BANDS`). */
+const BANDS = 8;
+/** px from one bar to the next. */
+const PITCH = 8;
+/** Bar width in px (index.html `#wave i`, the mask's size). */
+const BAR = 4;
 /** Thinnest bar, as a fraction of the bar's full height: a dot, never nothing. */
 const MIN_HEIGHT = 0.06;
-/** How far one scroll animation runs (three hours of levels); a longer take starts another. */
-const SPAN = 3 * 3600 * 30;
+/** Each pair's share of the full height: 1 in the centre, easing to 0.65 at the edges. */
+const WEIGHT = Array.from({ length: BANDS }, (_, k) => 0.5 + 0.5 * (0.3 + 0.7 * Math.pow(Math.cos((k / (BANDS - 1)) * Math.PI / 2), 1.2)));
 
-const bars: HTMLElement[] = [];
-for (let i = 0; i < RING; i++) bars.push(strip.appendChild(document.createElement("i")));
+/** One message: each band's height from 0 (silence) to 255 (full), lowest band first. */
+type Heights = readonly number[];
+
+function parseHeights(payload: unknown): Heights | null {
+  if (!Array.isArray(payload) || payload.length !== BANDS) return null;
+  return payload.every((h) => typeof h === "number" && h >= 0 && h <= 255) ? payload : null;
+}
+
+const pairs: HTMLElement[] = [];
+for (let k = 0; k < BANDS; k++) {
+  const pair = wave.appendChild(document.createElement("i"));
+  pair.style.setProperty("--k", String(k));
+  pairs.push(pair);
+}
 
 let phase: Phase = "idle";
 let stfu = false;     // this take is condensed (STFU mode); set before "recording" and on each switch
-let pitch = 0;        // px from one bar to the next
-let count = 0;        // next slot to fill; slots are numbered from the start of the take
-let origin = 0;       // the slot at the wave's right edge when the scroll animation started
-let scroller: Animation | null = null;
-let lastHeight = 0;   // the previous level's bar height, for a little smoothing
+let steps = 0;        // screen pixels in a full-height bar, which heights snap to; 0 until laid out
+let scales: string[] = [];        // the transform for each height in screen pixels, made once
+const shown = new Array<number>(BANDS).fill(-1);  // each pair's height in screen pixels, -1 unset
 let framePending = false;
 
 // What this recording looked like from in here, reported to the log when it ends. A webview the
-// OS has suspended draws nothing and hears no levels; the log then says so.
+// OS has suspended draws nothing and hears no bands; the log then says so.
 const take = { active: false, start: 0, frames: 0, levels: 0, peak: 0, visibility: "", tallest: 0 };
 function startReport() {
   Object.assign(take, { active: true, start: performance.now(), frames: 0, levels: 0, peak: 0, visibility: document.visibilityState, tallest: 0 });
@@ -62,80 +83,42 @@ function sendReport() {
   invoke("pill_report", { report }).catch(() => {});
 }
 
-/** Measures the wave. It is hidden (zero wide) while the pill shows a message, so done lazily. */
-function measure(): boolean {
-  if (pitch > 0) return true;
+/**
+ * Places the pairs, centred on whole pixels, and sizes the height steps to the screen. The wave
+ * is hidden (zero wide) while the pill shows a message, so this waits until it can measure.
+ */
+function layout(): boolean {
+  if (steps > 0) return true;
   const width = wave.clientWidth;
   if (width <= 0) return false;
-  pitch = width / BARS;
-  // Bars are as wide as their slot minus a 2.5px gap, centred in it.
-  strip.style.setProperty("--bar", `${Math.max(1, pitch - 2.5).toFixed(2)}px`);
+  const centre = Math.round((width - (2 * BANDS - 1) * PITCH) / 2) + (BANDS - 1) * PITCH + PITCH / 2;
+  pairs.forEach((pair, k) => {
+    pair.style.left = `${centre - k * PITCH - BAR / 2}px`;
+    pair.style.width = `${2 * k * PITCH + BAR}px`;
+  });
+  steps = Math.max(1, Math.round(wave.clientHeight * 0.85 * (window.devicePixelRatio || 1)));
+  scales = Array.from({ length: steps + 1 }, (_, n) => `scaleY(${(n / steps).toFixed(4)})`);
   return true;
 }
 
-/** Puts one bar in slot `slot` of the scrolling strip, `height` a fraction (0..1) of full height. */
-function place(slot: number, height: number) {
-  const bar = bars[((slot % RING) + RING) % RING];
-  bar.style.transform = `translate3d(${(slot * pitch).toFixed(2)}px,0,0) scaleY(${Math.max(MIN_HEIGHT, height).toFixed(3)})`;
-}
-
-/** The strip's offset that puts slot `edge` at the wave's right edge. */
-function offset(edge: number): string {
-  return `translate3d(${(-(edge - BARS + 1) * pitch).toFixed(2)}px,0,0)`;
-}
-
-/** The slot at the wave's right edge right now, fractional while moving. */
-function edgeNow(): number {
-  const t = Number(scroller?.currentTime ?? 0);
-  return origin + t / LEVEL_MS;
-}
-
-/**
- * Starts the scroll from slot `edge`: one linear animation the compositor runs by itself, one
- * slot per level interval, so no script runs per frame.
- */
-function startScroll(edge: number) {
-  scroller?.cancel();
-  origin = edge;
-  scroller = strip.animate(
-    [{ transform: offset(edge) }, { transform: offset(edge + SPAN) }],
-    { duration: SPAN * LEVEL_MS, easing: "linear", fill: "forwards" },
-  );
-}
-
-/** Adds the newest level (0..1 peak) as a bar entering on the right. */
-function push(level: number) {
-  // Boost quiet speech so the wave is lively; clamp to 1. A touch of the previous bar keeps the
-  // outline from spiking bar to bar.
-  const height = 0.7 * Math.min(1, Math.pow(level * 7, 0.65)) + 0.3 * lastHeight;
-  lastHeight = height;
-  const edge = edgeNow();
-  if (edge >= origin + SPAN - BARS) startScroll(edge);
-  // A slot is out of sight until the edge reaches it. A level that arrives after its slot came
-  // into view (a late delivery) goes further right instead, so no bar ever pops up inside the
-  // wave. Levels far ahead of the scroll (its clock was paused while the window was hidden) move
-  // the scroll on to them.
-  const hidden = Math.ceil(edge + 1);
-  if (count < hidden) {
-    // Slots already on screen get dots like the rest of the flat line; only the out-of-sight
-    // ones get this level, which then scrolls in.
-    const to = Math.ceil(edge + 1 + LAG);
-    count = Math.max(count, to - RING);
-    for (; count < to; count++) place(count, count < hidden ? 0 : height);
-  } else {
-    if (count > edge + 1 + LAG + 6) startScroll(count - 1 - LAG);
-    place(count++, height);
-  }
-  if (take.active && take.levels % 30 === 0) {
-    for (const b of bars) take.tallest = Math.max(take.tallest, b.getBoundingClientRect().height);
+/** Shows one message's band heights, touching only the pairs that moved a screen pixel. */
+function draw(heights: Heights) {
+  const lowest = Math.round(MIN_HEIGHT * steps);
+  heights.forEach((h, k) => {
+    const n = Math.max(lowest, Math.round((h / 255) * WEIGHT[k] * steps));
+    if (n === shown[k]) return;
+    shown[k] = n;
+    pairs[k].style.transform = scales[n];
+  });
+  if (take.active && take.levels % 15 === 0) {
+    for (const pair of pairs) take.tallest = Math.max(take.tallest, pair.getBoundingClientRect().height);
   }
   countFrame();
 }
 
 /**
- * Counts the redraws that show new levels, for the pill report: proof the page still draws. With
- * the scroll on the compositor these follow the level messages (about 15 a second), not the
- * display's frame rate.
+ * Counts the redraws that show new heights, for the pill report: proof the page still draws.
+ * These follow the band messages (about 15 a second), not the display's frame rate.
  */
 function countFrame() {
   if (framePending || !take.active) return;
@@ -143,28 +126,10 @@ function countFrame() {
   requestAnimationFrame(() => { framePending = false; if (take.active) take.frames++; });
 }
 
-/** Starts a take: flat dots across the wave, the strip moving so the next level enters right. */
-function resetStrip() {
-  if (!measure()) return;
-  for (const bar of bars) bar.style.removeProperty("--x");
-  count = 0;
-  lastHeight = 0;
-  // Dots in the visible slots and the ones the lag keeps hidden on the right.
-  const prefill = BARS + Math.ceil(LAG) + 1;
-  for (let i = 0; i < prefill; i++) place(count++, 0);
-  startScroll(count - 1 - LAG);
-}
-
-/** Lines the bars up in fixed slots for the CSS animations of "processing" and "done". */
-function parkBars() {
-  scroller?.cancel();
-  scroller = null;
-  for (let i = 0; i < RING; i++) {
-    const bar = bars[i];
-    bar.style.transform = "";
-    bar.style.setProperty("--x", i < BARS ? `${(i * pitch).toFixed(2)}px` : "-100px");
-    bar.style.setProperty("--i", String(i));
-  }
+/** Hands the bars back to the stylesheet: dots, or the "processing" and "done" animations. */
+function releaseBars() {
+  shown.fill(-1);
+  for (const pair of pairs) pair.style.transform = "";
 }
 
 /** Errors always say something; "done" may carry a note, e.g. that the text went to the clipboard. */
@@ -172,7 +137,7 @@ function showMessage(p: Phase, message?: string) {
   const note = p === "done" && !!message;
   pill.className = note ? `${p} note` : p;
   pill.classList.toggle("stfu", stfu);
-  msg.textContent = p === "error" ? (message ?? "Something went wrong") : note ? message! : "";
+  msg.textContent = p === "error" ? (message ?? "Something went wrong") : note ? message ?? "" : "";
 }
 
 function enter(next: Phase, message?: string) {
@@ -180,22 +145,29 @@ function enter(next: Phase, message?: string) {
   phase = next;
   showMessage(next, message);
   if (next === "recording") {
-    resetStrip();
+    // Measured again each take: the pill may have moved to a screen with another pixel density.
+    steps = 0;
+    releaseBars();
     // Replay the pop-in so the last take's faded-out frame never lingers.
     pill.style.animation = "none";
     void pill.offsetWidth;
     pill.style.animation = "";
-  } else if (was === "recording" || next === "processing") {
-    if (measure()) parkBars();
+  } else if (was === "recording") {
+    releaseBars();
   }
 }
 
-// Levels arrive in small batches, oldest first.
-listen<number[]>("level", (e) => {
-  for (const level of e.payload) {
-    if (take.active) { take.levels++; take.peak = Math.max(take.peak, level); }
-    if (phase === "recording" && pitch > 0) push(level);
+function onHeights(heights: Heights) {
+  if (take.active) {
+    take.levels++;
+    take.peak = Math.max(take.peak, ...heights.map((h) => h / 255));
   }
+  if (phase === "recording" && layout()) draw(heights);
+}
+
+listen<unknown>("bands", (e) => {
+  const heights = parseHeights(e.payload);
+  if (heights) onHeights(heights);
 });
 
 // "stfu" or "clean": sent as a take starts and each time the switch key flips it.
@@ -217,14 +189,22 @@ listen<StateEvent>("state", (e) => {
   enter(next, e.payload.message);
 });
 
-// Design/debug aid: drive the pill from the browser console or a preview without Tauri.
 // window.__stfuDemo("recording" | "processing" | "done" | "error", message?, stfu?)
 let demoTimer: number | undefined;
-(window as unknown as { __stfuDemo: (p: Phase, m?: string, s?: boolean) => void }).__stfuDemo = (p, m, s) => {
+window.__stfuDemo = (p, m, s) => {
   if (demoTimer) { clearInterval(demoTimer); demoTimer = undefined; }
   stfu = !!s;
   enter(p, m);
   if (p === "recording") {
-    demoTimer = window.setInterval(() => push(Math.random() * 0.15), LEVEL_MS);
+    // Random bands, smoothed like bands.rs, louder low than high.
+    const level = new Array<number>(BANDS).fill(0);
+    demoTimer = window.setInterval(() => {
+      const voiced = Math.random() < 0.7;
+      for (let k = 0; k < BANDS; k++) {
+        const target = voiced ? Math.random() * 255 * (1 - k / 10) : 0;
+        level[k] = target > level[k] ? level[k] + (target - level[k]) * 0.5 : Math.max(target, level[k] * 0.8);
+      }
+      onHeights(level.map(Math.round));
+    }, 1000 / 15);
   }
 };
