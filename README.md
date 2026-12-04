@@ -1,6 +1,6 @@
 # stfu
 
-Hold a key, talk, release. Your speech is transcribed, cleaned up by an LLM (fillers removed, punctuation fixed, lists turned into bullets), and pasted wherever your cursor is. A small floating pill shows a live equalizer of your voice while you speak: low sounds lift the middle bars, an "s" lifts the edges. It shows the shape of the sound, not the volume, so the bars fill the pill however quietly you talk.
+Hold a key, talk, release. Your speech is transcribed, cleaned up by an LLM (fillers removed, punctuation fixed, lists turned into bullets), and pasted wherever your cursor is. A small floating pill shows your voice as bars while you speak. The tray's Pill menu picks how: Pulse (the bars swell with your voice), Spectrum (each bar is one pitch), Ripple (your voice runs outwards from the centre) or Meter (louder lights more bars). Each style measures your voice against its own recent range, so the bars fill the pill however quietly you talk, and a microphone's hum stays out.
 
 MVP scope. See `SPEC.md` for the full feature spec this grows towards.
 

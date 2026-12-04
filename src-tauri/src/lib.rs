@@ -601,6 +601,22 @@ pub fn run() {
                 .items(&lang_refs)
                 .build()?;
 
+            // Pill submenu: how the bars draw the voice while recording. A switch shows at once,
+            // even mid-take, so styles can be compared while talking.
+            let pill_items: Vec<CheckMenuItem<_>> = config::PILL_STYLES
+                .iter()
+                .map(|(name, label)| {
+                    CheckMenuItemBuilder::with_id(format!("pill:{name}"), *label)
+                        .checked(*name == config.pill_style)
+                        .build(app)
+                })
+                .collect::<tauri::Result<_>>()?;
+            let pill_refs: Vec<&dyn tauri::menu::IsMenuItem<_>> =
+                pill_items.iter().map(|i| i as &dyn tauri::menu::IsMenuItem<_>).collect();
+            let pill_menu = SubmenuBuilder::new(app, config::pill_menu_title(&config.pill_style))
+                .items(&pill_refs)
+                .build()?;
+
             app.manage(commands::ProfileMenu {
                 submenu: profile_menu.clone(),
                 items: std::sync::Mutex::new(profile_items.clone()),
@@ -626,6 +642,7 @@ pub fn run() {
                 .items(&[&settings, &copy_last])
                 .item(&profile_menu)
                 .item(&language_menu)
+                .item(&pill_menu)
                 .items(&[&stfu, &autostart])
                 .separator();
             #[cfg(target_os = "macos")]
@@ -641,6 +658,7 @@ pub fn run() {
             let shared_for_tray = shared.clone();
             let lang_items_for_tray = lang_items.clone();
             let language_menu_for_tray = language_menu.clone();
+            let pill_menu_for_tray = pill_menu.clone();
             let mut tray = TrayIconBuilder::with_id(TRAY)
                 .menu(&menu)
                 .tooltip(tray_tooltip(&hotkey::label(&config.hotkey)))
@@ -687,6 +705,20 @@ pub fn run() {
                         let _ = app.emit_to(SETTINGS, "config-changed", ());
                         match cfg.save() {
                             Ok(()) => log::info!("dictation language set to {:?}", code),
+                            Err(e) => log::warn!("could not save config: {e:#}"),
+                        }
+                    }
+                    id if id.starts_with("pill:") => {
+                        let style = id.trim_start_matches("pill:").to_string();
+                        for (item, (name, _)) in pill_items.iter().zip(config::PILL_STYLES) {
+                            let _ = item.set_checked(name == style);
+                        }
+                        let _ = pill_menu_for_tray.set_text(config::pill_menu_title(&style));
+                        let _ = app.emit_to(PILL, "pill-style", &style);
+                        let mut cfg = shared_for_tray.write().unwrap();
+                        cfg.pill_style = style;
+                        match cfg.save() {
+                            Ok(()) => log::info!("pill style set to {}", cfg.pill_style),
                             Err(e) => log::warn!("could not save config: {e:#}"),
                         }
                     }
@@ -860,13 +892,17 @@ fn pipeline_loop(
                         take_no = claim_pill(&app);
                         switched = false;
                         // Read first: no lock may be held across the pill event.
-                        let style = take_style(&cfg.read().unwrap(), false);
+                        let (style, pill_style) = {
+                            let cfg = cfg.read().unwrap();
+                            (take_style(&cfg, false), cfg.pill_style.clone())
+                        };
+                        let _ = app.emit_to(PILL, "pill-style", pill_style);
                         set_take_style(&app, take_no, style);
                         set_take_state(&app, take_no, "recording", None);
                         let app2 = app.clone();
                         std::thread::spawn(move || {
-                            while let Ok(heights) = bands.recv() {
-                                let _ = app2.emit_to(PILL, "bands", heights);
+                            while let Ok(levels) = bands.recv() {
+                                let _ = app2.emit_to(PILL, "bands", levels);
                             }
                         });
                     }

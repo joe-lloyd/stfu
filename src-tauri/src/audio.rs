@@ -30,7 +30,7 @@ impl Recorder {
         Self { tx }
     }
 
-    /// Starts capturing. The pill's band heights (bands.rs), 15 sets a second, arrive on the
+    /// Starts capturing. The pill's band levels (bands.rs), 15 sets a second, arrive on the
     /// returned receiver, oldest first.
     pub fn start(&self) -> Result<Receiver<[u8; BANDS]>> {
         let (ltx, lrx) = mpsc::channel();
@@ -85,8 +85,8 @@ fn start_stream(bands_tx: Sender<[u8; BANDS]>) -> Result<Active> {
         let mut bands = Bands::new(rate, channels);
         move |data: &[f32]| {
             sink.lock().unwrap().extend_from_slice(data);
-            bands.feed(data, |heights| {
-                let _ = bands_tx.send(heights);
+            bands.feed(data, |levels| {
+                let _ = bands_tx.send(levels);
             });
         }
     })?;
