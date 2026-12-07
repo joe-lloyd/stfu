@@ -32,14 +32,20 @@ const SLOTS: usize = 8;
 /// Mean square below which a level is digital silence, as microphones send while starting up.
 /// It says nothing about the room, so it is left out of the noise estimate.
 const SILENCE: f32 = 1e-10;
+/// Levels after the stream opens, and after any digital silence, that are kept out of the noise
+/// estimate and the loudest of late: 150 ms. A microphone starts with the tail of a fade, then
+/// zeros, then fades in, and those fades sit 20 to 50 dB under the room. Learned as the noise,
+/// they made the room itself look loud and held the bars at full height for the first 2 s.
+const SETTLE: u32 = PER_SECOND * 3 / 20;
 
 /// The noise estimate's history, carried from one take to the next as if the takes were one
 /// recording: a take that starts mid-word shows it at once, and the history still ages out after
 /// 2 s of recording however that is split into takes, so short takes in a louder room or on a
 /// noisier microphone learn the new noise as one long take does.
 ///
-/// With nothing learned yet, the first take after launch, the first sound sets the estimate: a
-/// take that opens mid-word shows from the first pause between syllables on.
+/// With nothing learned yet, the first take after launch, the bars stay flat while the microphone
+/// settles, then the first sound sets the estimate: a take that opens mid-word shows from the
+/// first pause between syllables on.
 #[derive(Default)]
 pub struct Memory(Mutex<Option<History>>);
 
@@ -78,6 +84,11 @@ impl History {
             self.quietest[SLOTS - 1] = std::mem::replace(&mut self.slot, f32::INFINITY);
             self.in_slot = 0;
         }
+        self.floor()
+    }
+
+    /// The noise as learned so far, infinite with nothing learned.
+    fn floor(&self) -> f32 {
         self.quietest.iter().fold(self.slot, |a, &b| a.min(b))
     }
 }
@@ -137,6 +148,8 @@ pub struct Loudness<'a> {
     noise: History,
     peak: f32,
     shown: f32,
+    /// Levels left until the microphone has settled (`SETTLE`).
+    settling: u32,
     memory: &'a Memory,
 }
 
@@ -154,6 +167,7 @@ impl<'a> Loudness<'a> {
             noise: memory.get(),
             peak: f32::NEG_INFINITY,
             shown: 0.0,
+            settling: SETTLE,
             memory,
         }
     }
@@ -183,13 +197,24 @@ impl<'a> Loudness<'a> {
     fn level(&mut self) -> u8 {
         let power = std::mem::take(&mut self.power) / self.hop as f32;
         let target = if power < SILENCE {
+            self.settling = SETTLE;
             0.0
         } else {
             let db = 10.0 * power.log10();
-            let floor = self.noise.add(db);
-            self.peak = db.max(self.peak - PEAK_FALL_DB);
-            let span = (self.peak - floor - MARGIN_DB).clamp(MIN_SPAN_DB, MAX_SPAN_DB);
-            ((db - floor - MARGIN_DB) / span).clamp(0.0, 1.0)
+            // While the microphone settles, measure against what is known without learning from it.
+            let (floor, peak) = if self.settling > 0 {
+                self.settling -= 1;
+                (self.noise.floor(), self.peak.max(db))
+            } else {
+                self.peak = db.max(self.peak - PEAK_FALL_DB);
+                (self.noise.add(db), self.peak)
+            };
+            if floor.is_finite() {
+                let span = (peak - floor - MARGIN_DB).clamp(MIN_SPAN_DB, MAX_SPAN_DB);
+                ((db - floor - MARGIN_DB) / span).clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
         };
         self.shown = if target > self.shown { target } else { target.max(self.shown * RELEASE) };
         (self.shown * 255.0).round() as u8
@@ -333,18 +358,40 @@ mod tests {
     fn takes_of_any_length_add_up_to_the_noise_history() {
         let memory = Memory::default();
         levels(&memory, &[hiss(0.0, 2.0)]);
-        // Five takes of 0.4 s in a room 30 dB louder: 2 s in all, though none fills two slots.
+        // Nine takes of 0.4 s in a room 30 dB louder, the first 150 ms of each the microphone
+        // settling: over 2 s learned in all, though none fills two slots.
         let louder = || {
             let mut loudness = Loudness::new(RATE, 1, &memory);
             let mut out = Vec::new();
             loudness.feed(&hiss(0.02, 0.4), |l| out.push(l));
             out
         };
-        for _ in 0..5 {
+        for _ in 0..9 {
             louder();
         }
         let next = louder();
         assert!(next.iter().all(|&l| l == 0), "after 2 s of the louder room: {next:?}");
+    }
+
+    #[test]
+    fn the_microphone_starting_up_does_not_lift_the_bars() {
+        // As a laptop microphone opens: the tail of a fade 30 dB under the room, zeros, a 30 ms
+        // fade in, then the room. Learned as the noise, the fades held the bars up for 2 s.
+        let memory = Memory::default();
+        for take in 0..3 {
+            let mut audio = hiss(0.000_03, 0.05);
+            audio.extend(vec![0.0; RATE as usize / 10]);
+            let fade = hiss(0.001, 0.03);
+            let n = fade.len() as f32;
+            audio.extend(fade.iter().enumerate().map(|(i, s)| s * i as f32 / n));
+            audio.extend(hiss(0.001, 1.5));
+            let mut loudness = Loudness::new(RATE, 1, &memory);
+            let mut out = Vec::new();
+            for chunk in audio.chunks(512) {
+                loudness.feed(chunk, |l| out.push(l));
+            }
+            assert!(out.iter().all(|&l| l == 0), "take {take}: {out:?}");
+        }
     }
 
     #[test]
