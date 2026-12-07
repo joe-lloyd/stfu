@@ -42,6 +42,10 @@ const SILENCE: f32 = 1e-10;
 /// zeros, then fades in, and those fades sit 20 to 50 dB under the room. Learned as the noise,
 /// they made the room itself look loud and held the bars at full height for the first 2 s.
 const SETTLE: u32 = PER_SECOND * 3 / 20;
+/// RNNoise hands back each frame up to about 20 ms after its input arrived (one frame filling,
+/// one frame of delay), so the voice of the first two levels after settling can still be the
+/// start-up's. Those are kept out of the loudest of late as well.
+const VOICE_LAG: u32 = 2;
 
 /// The noise estimate's history, carried from one take to the next as if the takes were one
 /// recording: a take that starts mid-word shows it at once, and the history still ages out after
@@ -226,6 +230,8 @@ pub struct Loudness<'a> {
     shown: f32,
     /// Levels left until the microphone has settled (`SETTLE`).
     settling: u32,
+    /// Levels left until the voice that RNNoise hands back is past the start-up too.
+    voice_settling: u32,
     memory: &'a Memory,
 }
 
@@ -245,6 +251,7 @@ impl<'a> Loudness<'a> {
             peak: f32::NEG_INFINITY,
             shown: 0.0,
             settling: SETTLE,
+            voice_settling: SETTLE + VOICE_LAG,
             memory,
         }
     }
@@ -279,17 +286,24 @@ impl<'a> Loudness<'a> {
         let voice = self.voice.take();
         let target = if power < SILENCE {
             self.settling = SETTLE;
+            self.voice_settling = SETTLE + VOICE_LAG;
             0.0
         } else {
             let room = 10.0 * power.log10();
             let db = 10.0 * voice.max(SILENCE).log10();
             // While the microphone settles, measure against what is known without learning from it.
-            let (floor, peak) = if self.settling > 0 {
+            let floor = if self.settling > 0 {
                 self.settling -= 1;
-                (self.noise.floor(), self.peak.max(db))
+                self.noise.floor()
+            } else {
+                self.noise.add(room)
+            };
+            let peak = if self.voice_settling > 0 {
+                self.voice_settling -= 1;
+                self.peak.max(db)
             } else {
                 self.peak = db.max(self.peak - PEAK_FALL_DB);
-                (self.noise.add(room), self.peak)
+                self.peak
             };
             if floor.is_finite() {
                 let span = (peak - floor - MARGIN_DB).clamp(MIN_SPAN_DB, MAX_SPAN_DB);
@@ -518,6 +532,18 @@ mod tests {
             }
             assert!(out.iter().all(|&l| l == 0), "take {take}: {out:?}");
         }
+    }
+
+    #[test]
+    fn a_loud_start_up_click_does_not_shrink_the_speech_after_it() {
+        // A loud burst ending just as the microphone settles at 150 ms. RNNoise hands it back
+        // 10 ms late, after settling; counted as the loudest of late, it made the quieter speech
+        // that follows look small.
+        let out = levels(
+            &Memory::default(),
+            &[hiss(0.0, 0.1), tone(200.0, 0.5, 0.05), hiss(0.0, 0.15), tone(200.0, 0.01, 0.5)],
+        );
+        assert!(out[22..45].iter().all(|&l| l >= 240), "{:?}", &out[15..45]);
     }
 
     #[test]
