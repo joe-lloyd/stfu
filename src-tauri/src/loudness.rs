@@ -130,7 +130,8 @@ impl Voice {
     fn new(rate: u32) -> Self {
         Self {
             denoise: DenoiseState::new(),
-            step: rate as f32 / VOICE_RATE as f32,
+            // A rate of 0 would never move past a sample.
+            step: rate.max(1) as f32 / VOICE_RATE as f32,
             at: 0.0,
             previous: 0.0,
             frame: Vec::with_capacity(VOICE_FRAME),
