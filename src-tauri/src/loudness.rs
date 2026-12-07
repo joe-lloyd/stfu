@@ -13,11 +13,12 @@ pub const PER_SECOND: u32 = 60;
 /// Everything below this is cut first: a microphone's DC offset, mains hum and desk rumble are
 /// not voice, and left in they hold the noise estimate up.
 const LOW_CUT: f32 = 100.0;
-/// How far above the room's noise a sound must be before the bars rise.
-const MARGIN_DB: f32 = 6.0;
-/// The loudness range the bars span, from the margin to full height: at least this, so a quiet
-/// room's small sounds stay small...
-const MIN_SPAN_DB: f32 = 16.0;
+/// How far above the room's noise a sound must be before the bars rise. A room's own levels sit
+/// up to about 4 dB over its quietest moment; at 3 dB the bars flickered in silence.
+const MARGIN_DB: f32 = 4.0;
+/// The loudness range the bars span, from the margin to full height: at least this, so a voice
+/// only 10 dB over a noisy room still fills half the bars...
+const MIN_SPAN_DB: f32 = 8.0;
 /// ...and at most this, so in a very quiet room ordinary speech still reaches the top.
 const MAX_SPAN_DB: f32 = 40.0;
 /// How fast the loudest of late fades, per level: 6 dB a second, so a shout shrinks the bars for
@@ -211,7 +212,8 @@ impl<'a> Loudness<'a> {
             };
             if floor.is_finite() {
                 let span = (peak - floor - MARGIN_DB).clamp(MIN_SPAN_DB, MAX_SPAN_DB);
-                ((db - floor - MARGIN_DB) / span).clamp(0.0, 1.0)
+                // The square root lifts quiet speech, which sits low in the span, into plain view.
+                ((db - floor - MARGIN_DB) / span).clamp(0.0, 1.0).sqrt()
             } else {
                 0.0
             }
@@ -295,6 +297,15 @@ mod tests {
             let out = levels(&Memory::default(), &[hiss(0.0, 0.5), tone(200.0, amp, 0.5)]);
             assert!(out[31..60].iter().all(|&l| l >= 240), "amplitude {amp}: {:?}", &out[30..60]);
         }
+    }
+
+    #[test]
+    fn a_voice_barely_over_a_noisy_room_still_shows() {
+        // Spoken low, about 8 dB over the room: the bars must still plainly move.
+        let out = levels(&Memory::default(), &[hiss(0.0, 1.0), tone(200.0, 0.002, 0.5)]);
+        let mut voice = out[65..90].to_vec();
+        voice.sort_unstable();
+        assert!(voice[voice.len() / 2] >= 100, "{:?}", &out[60..90]);
     }
 
     #[test]
