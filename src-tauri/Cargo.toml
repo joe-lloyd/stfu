@@ -27,6 +27,8 @@ anyhow = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 log = "0.4"
 env_logger = "0.11"
+# The pill's bars follow the voice only: RNNoise, pure Rust, takes music and noise out first.
+nnnoiseless = { version = "0.5.2", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = "0.25"
@@ -45,6 +47,16 @@ transcribe-cpp = { version = "0.4.1", default-features = false }
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 rdev = "0.5"
 enigo = "0.6"
+
+# RNNoise runs inside the microphone callback; unoptimised it is too slow there even in debug.
+[profile.dev.package.nnnoiseless]
+opt-level = 3
+[profile.dev.package.easyfft]
+opt-level = 3
+[profile.dev.package.realfft]
+opt-level = 3
+[profile.dev.package.rustfft]
+opt-level = 3
 
 [profile.release]
 codegen-units = 1

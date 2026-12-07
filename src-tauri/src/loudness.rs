@@ -1,11 +1,14 @@
 //! How loud the voice is, 60 times a second, for the pill's bars.
 //!
-//! Each level says where the voice sits between the room's noise and the loudest it has been in
-//! the last few seconds, so ordinary speech fills the bars on any microphone and silence leaves
-//! them flat. A level rises the moment the voice does and falls over about 100 ms, so the bars
-//! jump with each syllable and settle between them. Plain arithmetic on samples: it runs inside
-//! the microphone callback, and its tests need no device.
+//! Only the voice counts: RNNoise, a small speech-trained noise suppressor, takes music, fans and
+//! clatter out of a copy of the signal first, and the bars follow what is left. Each level says
+//! where that voice sits between the room's noise and the loudest it has been in the last few
+//! seconds, so ordinary speech fills the bars on any microphone and silence or music leaves them
+//! flat. A level rises the moment the voice does and falls over about 100 ms, so the bars jump
+//! with each syllable and settle between them. It runs inside the microphone callback, the same
+//! on every platform, and its tests need no device. The recording itself is left untouched.
 
+use nnnoiseless::DenoiseState;
 use std::sync::Mutex;
 
 /// Levels per second. Each is one message to the pill, which redraws on it.
@@ -13,9 +16,10 @@ pub const PER_SECOND: u32 = 60;
 /// Everything below this is cut first: a microphone's DC offset, mains hum and desk rumble are
 /// not voice, and left in they hold the noise estimate up.
 const LOW_CUT: f32 = 100.0;
-/// How far above the room's noise a sound must be before the bars rise. A room's own levels sit
-/// up to about 4 dB over its quietest moment; at 3 dB the bars flickered in silence.
-const MARGIN_DB: f32 = 4.0;
+/// How far above the room's noise the voice must be before the bars rise. RNNoise already takes
+/// the room out, so this only needs to cover what it lets through: on real takes, 2 dB kept the
+/// bars as high for speech as before RNNoise and halved them when no one spoke.
+const MARGIN_DB: f32 = 2.0;
 /// The loudness range the bars span, from the margin to full height: at least this, so a voice
 /// only 10 dB over a noisy room still fills half the bars...
 const MIN_SPAN_DB: f32 = 8.0;
@@ -94,6 +98,76 @@ impl History {
     }
 }
 
+/// RNNoise works on 10 ms frames at 48 kHz only.
+const VOICE_RATE: u32 = 48_000;
+const VOICE_FRAME: usize = DenoiseState::FRAME_SIZE;
+
+/// The voice alone: the microphone's signal resampled to 48 kHz and run through RNNoise.
+/// Measured on real takes with music playing, music between sentences was as loud as quiet speech
+/// at the microphone (-38 to -45 dB) and 15 to 40 dB quieter after RNNoise, while the voice lost
+/// under 2 dB. It costs about 2 ms of one core per second of audio.
+struct Voice {
+    denoise: Box<DenoiseState<'static>>,
+    /// Microphone samples per 48 kHz sample.
+    step: f32,
+    /// Where the next 48 kHz sample falls past the previous microphone sample, in samples.
+    at: f32,
+    previous: f32,
+    frame: Vec<f32>,
+    out: Vec<f32>,
+    /// Sum of squares of the voice that came out since the last level, and how many samples.
+    power: f32,
+    count: usize,
+    /// The last level's voice, for a level in which no frame came out.
+    last: f32,
+}
+
+impl Voice {
+    fn new(rate: u32) -> Self {
+        Self {
+            denoise: DenoiseState::new(),
+            step: rate as f32 / VOICE_RATE as f32,
+            at: 0.0,
+            previous: 0.0,
+            frame: Vec::with_capacity(VOICE_FRAME),
+            out: vec![0.0; VOICE_FRAME],
+            power: 0.0,
+            count: 0,
+            last: 0.0,
+        }
+    }
+
+    /// Takes the next microphone sample, resampling by straight lines between samples: plenty for
+    /// a level, and no filter to tune per device.
+    fn push(&mut self, x: f32) {
+        while self.at < 1.0 {
+            let y = self.previous + (x - self.previous) * self.at;
+            // RNNoise expects 16-bit sample values.
+            self.frame.push(y * 32768.0);
+            if self.frame.len() == VOICE_FRAME {
+                self.denoise.process_frame(&mut self.out, &self.frame);
+                self.frame.clear();
+                for &v in &self.out {
+                    let v = v / 32768.0;
+                    self.power += if v.is_finite() { v * v } else { 0.0 };
+                }
+                self.count += VOICE_FRAME;
+            }
+            self.at += self.step;
+        }
+        self.at -= 1.0;
+        self.previous = x;
+    }
+
+    /// The voice's mean square since the last call.
+    fn take(&mut self) -> f32 {
+        if self.count > 0 {
+            self.last = std::mem::take(&mut self.power) / std::mem::take(&mut self.count) as f32;
+        }
+        self.last
+    }
+}
+
 /// A high-pass filter: the RBJ cookbook biquad with Q = 1/√2, so no bump at the corner.
 struct LowCut {
     b0: f32,
@@ -147,6 +221,7 @@ pub struct Loudness<'a> {
     /// Sum of squares over the current hop.
     power: f32,
     noise: History,
+    voice: Voice,
     peak: f32,
     shown: f32,
     /// Levels left until the microphone has settled (`SETTLE`).
@@ -166,6 +241,7 @@ impl<'a> Loudness<'a> {
             low_cut: LowCut::new(rate),
             power: 0.0,
             noise: memory.get(),
+            voice: Voice::new(rate),
             peak: f32::NEG_INFINITY,
             shown: 0.0,
             settling: SETTLE,
@@ -186,6 +262,7 @@ impl<'a> Loudness<'a> {
             self.mix = 0.0;
             self.mixed = 0;
             self.power += x * x;
+            self.voice.push(x);
             self.left -= 1;
             if self.left == 0 {
                 self.left = self.hop;
@@ -194,21 +271,25 @@ impl<'a> Loudness<'a> {
         }
     }
 
-    /// Closes a hop: its loudness placed between the noise and the loudest of late.
+    /// Closes a hop: the voice's loudness placed between the room's noise, learned from the whole
+    /// signal, and the voice's loudest of late. Music and noise that RNNoise removed fall below
+    /// the room's noise, so they leave the bars flat.
     fn level(&mut self) -> u8 {
         let power = std::mem::take(&mut self.power) / self.hop as f32;
+        let voice = self.voice.take();
         let target = if power < SILENCE {
             self.settling = SETTLE;
             0.0
         } else {
-            let db = 10.0 * power.log10();
+            let room = 10.0 * power.log10();
+            let db = 10.0 * voice.max(SILENCE).log10();
             // While the microphone settles, measure against what is known without learning from it.
             let (floor, peak) = if self.settling > 0 {
                 self.settling -= 1;
                 (self.noise.floor(), self.peak.max(db))
             } else {
                 self.peak = db.max(self.peak - PEAK_FALL_DB);
-                (self.noise.add(db), self.peak)
+                (self.noise.add(room), self.peak)
             };
             if floor.is_finite() {
                 let span = (peak - floor - MARGIN_DB).clamp(MIN_SPAN_DB, MAX_SPAN_DB);
@@ -283,11 +364,45 @@ mod tests {
     }
 
     #[test]
-    fn the_bars_rise_within_one_level_of_the_voice() {
-        // Half a second of room, then a vowel: the first level that takes it in shows it.
+    fn the_bars_rise_within_two_levels_of_the_voice() {
+        // Half a second of room, then a vowel: RNNoise holds back one 10 ms frame, so the level
+        // after the first that takes it in shows it.
         let out = levels(&Memory::default(), &[hiss(0.0, 0.5), tone(200.0, 0.05, 0.5)]);
         assert!(out[..30].iter().all(|&l| l == 0), "the room alone: {:?}", &out[..30]);
-        assert!(out[30] >= 200, "the vowel's first level: {:?}", &out[28..34]);
+        assert!(out[31] >= 200, "the vowel's first levels: {:?}", &out[28..34]);
+    }
+
+    #[test]
+    fn the_voice_shows_at_any_microphone_rate() {
+        // Windows microphones often run at 44.1 kHz and headsets at 16 kHz; RNNoise takes 48 kHz.
+        for rate in [8_000, 16_000, 44_100, 48_000, 96_000] {
+            let at = |f: f32, amp: f32, from: f32, to: f32| {
+                let n = |t: f32| (rate as f32 * t) as usize;
+                (n(from)..n(to)).map(move |i| amp * (std::f32::consts::TAU * f * i as f32 / rate as f32).sin())
+            };
+            let mut state = 0x2545_f491_u32;
+            let audio: Vec<f32> = at(0.0, 0.0, 0.0, 1.0)
+                .chain(at(200.0, 0.05, 1.0, 1.5))
+                .chain(at(0.0, 0.0, 1.5, 3.0))
+                .map(|s| {
+                    state ^= state << 13;
+                    state ^= state >> 17;
+                    state ^= state << 5;
+                    s + 0.001 * (state as f32 / u32::MAX as f32 * 2.0 - 1.0)
+                })
+                .collect();
+            let memory = Memory::default();
+            let mut loudness = Loudness::new(rate, 1, &memory);
+            let mut out = Vec::new();
+            for chunk in audio.chunks(441) {
+                loudness.feed(chunk, |l| out.push(l));
+            }
+            assert_eq!(out.len(), 180, "{rate} Hz");
+            assert!(out[..60].iter().all(|&l| l == 0), "{rate} Hz, the room: {:?}", &out[..60]);
+            assert!(out[62..90].iter().all(|&l| l >= 200), "{rate} Hz, the voice: {:?}", &out[58..90]);
+            // At 8 kHz RNNoise leaves a trace of the room for a few levels: 1% of the bars.
+            assert!(out[120..].iter().all(|&l| l <= 3), "{rate} Hz, after: {:?}", &out[120..]);
+        }
     }
 
     #[test]
@@ -333,7 +448,7 @@ mod tests {
         levels(&memory, &[hiss(0.0, 1.0), tone(200.0, 0.05, 0.5)]);
         // The next take starts with the voice already going: no room to learn the noise from.
         let out = levels(&memory, &[tone(200.0, 0.05, 0.5)]);
-        assert!(out[0] >= 200, "{:?}", &out[..5]);
+        assert!(out[1] >= 200, "{:?}", &out[..5]);
     }
 
     #[test]
