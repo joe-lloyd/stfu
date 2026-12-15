@@ -205,7 +205,8 @@ mod mac {
     }
 
     /// Before macOS 14: the microphone is in use and stfu is not the one using it, so the call
-    /// app is taken to be the one in front.
+    /// app is taken to be the one in front. With any other app in front there is no telling, so
+    /// switching away from a call neither ends it nor offers it again on the way back.
     fn guess(apps: &[String]) -> Mic {
         if crate::audio::capturing() || crate::meeting::running() {
             return Mic::Unknown;
@@ -216,7 +217,7 @@ mod mac {
         crate::history::frontmost_app()
             .and_then(|a| a.bundle_id)
             .and_then(|id| call_app(&id, apps))
-            .map_or(Mic::Free, Mic::InCall)
+            .map_or(Mic::Unknown, Mic::InCall)
     }
 
     fn check(apps: &[String]) -> Mic {
