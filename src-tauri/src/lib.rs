@@ -1,4 +1,6 @@
 mod audio;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod calls;
 mod commands;
 mod config;
 mod dictionary;
@@ -96,6 +98,22 @@ fn copy_last_dictation() {
 
 #[cfg(target_os = "macos")]
 const START_MEETING: &str = "Start meeting transcript";
+
+/// The tray's meeting item, so the call prompt (calls.rs) can start and stop a transcript the
+/// same way the menu does.
+#[cfg(target_os = "macos")]
+struct MeetingItem(tauri::menu::MenuItem<tauri::Wry>);
+
+/// Starts or stops the meeting transcript as the tray item does.
+#[cfg(target_os = "macos")]
+pub(crate) fn toggle_meeting_from(app: &AppHandle) {
+    // The item is disabled while a transcript is starting or finishing, as in the menu.
+    match app.try_state::<MeetingItem>() {
+        Some(item) if item.0.is_enabled().unwrap_or(true) => toggle_meeting(app, &item.0),
+        Some(_) => log::info!("a meeting transcript is already starting or finishing"),
+        None => log::error!("meeting menu item is not ready"),
+    }
+}
 
 /// Tray "Start/Stop meeting transcript". Starting needs the speech model and Screen Recording;
 /// without either, Settings opens on the Meetings tab, which explains and fixes both.
@@ -531,6 +549,8 @@ pub fn run() {
             commands::last_dictation,
             commands::set_clipboard_mode,
             commands::set_warm_mode,
+            commands::call_answer,
+            commands::meeting_set_remind,
             commands::meeting_status,
             commands::meeting_download_model,
             commands::meeting_delete_model,
@@ -632,6 +652,8 @@ pub fn run() {
                 .separator();
             #[cfg(target_os = "macos")]
             let meeting_item = MenuItemBuilder::with_id("meeting", START_MEETING).build(app)?;
+            #[cfg(target_os = "macos")]
+            app.manage(MeetingItem(meeting_item.clone()));
             #[cfg(target_os = "macos")]
             let menu = menu
                 .item(&meeting_item)
@@ -810,6 +832,8 @@ pub fn run() {
             hotkey::spawn(keys, tx);
 
             warm::spawn_keeper(shared.clone());
+            #[cfg(target_os = "macos")]
+            calls::spawn(app.handle().clone(), shared.clone());
             let recorder = Recorder::spawn();
             let handle = app.handle().clone();
             let cfg = shared.clone();

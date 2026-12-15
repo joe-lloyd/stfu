@@ -13,6 +13,7 @@ interface MeetingStatus {
   screen_recording: boolean;
   folder: string;
   apps: MeetingApp[];
+  remind: boolean;
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -57,6 +58,7 @@ export async function showMeetings() {
   // Rendered once: re-rendering on a later refresh could undo a tick whose save is still queued.
   if (!$("mt-apps").childElementCount) renderApps(s.apps);
   $("mt-folder").textContent = s.folder;
+  $<HTMLInputElement>("mt-remind").checked = s.remind;
   renderPermission(s.screen_recording);
 
   // Keep the permission row honest while the user is away in System Settings. Only that row is
@@ -139,6 +141,15 @@ listen<{ done: number; total: number }>("meeting-model-progress", (e) => {
   status("mt-model-status", `Downloading… ${Math.round(done / 1e6)} of ${Math.round(total / 1e6)} MB`);
 });
 
+$("mt-remind").addEventListener("change", async () => {
+  const box = $<HTMLInputElement>("mt-remind");
+  try {
+    await invoke("meeting_set_remind", { on: box.checked });
+  } catch (e) {
+    status("mt-apps-status", String(e), "err");
+    box.checked = (await invoke<MeetingStatus>("meeting_status")).remind;
+  }
+});
 $("mt-download").addEventListener("click", () => void download());
 $("mt-delete").addEventListener("click", () => void remove());
 $("mt-grant").addEventListener("click", async () => {

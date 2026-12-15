@@ -40,6 +40,8 @@ objc2-foundation = { version = "0.3", features = ["NSString", "NSArray", "NSErro
 objc2-screen-capture-kit = "0.3"
 objc2-core-media = "0.3"
 objc2-core-audio-types = "0.3"
+# Which apps are using a microphone, to notice a call starting (see calls.rs).
+objc2-core-audio = { version = "0.3", default-features = false, features = ["std", "AudioHardware"] }
 # Local speech-to-text for meeting transcripts. CPU only: the small English model is fast enough
 # without a GPU, and Metal hangs model loads on Intel Macs with AMD graphics.
 transcribe-cpp = { version = "0.4.1", default-features = false }

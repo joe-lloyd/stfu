@@ -168,11 +168,14 @@ pub struct MeetingConfig {
     /// Bundle ids of the apps to hear (see `MEETING_APPS`).
     #[serde(default = "default_meeting_apps")]
     pub apps: Vec<String>,
+    /// Offer a transcript when one of those apps starts a call, and point out its end (calls.rs).
+    #[serde(default = "default_true")]
+    pub remind: bool,
 }
 
 impl Default for MeetingConfig {
     fn default() -> Self {
-        Self { apps: default_meeting_apps() }
+        Self { apps: default_meeting_apps(), remind: true }
     }
 }
 

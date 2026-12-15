@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>stfu call</title>
+    <style>
+      :root { color-scheme: dark; }
+      html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; user-select: none; cursor: default; }
+      #card {
+        position: absolute; inset: 8px;
+        box-sizing: border-box; padding: 12px 14px;
+        display: flex; flex-direction: column; justify-content: space-between;
+        border-radius: 12px;
+        background: rgba(22, 22, 27, 0.96);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+        color: #ececf1; font: 13px -apple-system, system-ui, sans-serif;
+      }
+      #title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .row { display: flex; gap: 8px; justify-content: flex-end; }
+      button {
+        font: inherit; color: #ececf1; cursor: pointer;
+        padding: 5px 12px; border-radius: 7px;
+        border: 1px solid rgba(255, 255, 255, 0.12); background: #2b2b33;
+      }
+      button:hover { background: #34343e; }
+      button.primary { background: #3b82f6; border-color: #3b82f6; color: #fff; }
+      button.primary:hover { background: #4b8ef7; }
+    </style>
+  </head>
+  <body>
+    <div id="card">
+      <div id="title"></div>
+      <div class="row">
+        <button id="no"></button>
+        <button id="yes" class="primary"></button>
+      </div>
+    </div>
+    <script type="module" src="/src/call.ts"></script>
+  </body>
+</html>

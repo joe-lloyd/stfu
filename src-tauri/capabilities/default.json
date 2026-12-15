@@ -4,7 +4,8 @@
   "description": "Pill window: receive events from the core.",
   "windows": [
     "pill",
-    "settings"
+    "settings",
+    "call"
   ],
   "permissions": [
     "core:default",
