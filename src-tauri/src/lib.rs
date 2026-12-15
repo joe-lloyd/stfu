@@ -107,8 +107,10 @@ struct MeetingItem(tauri::menu::MenuItem<tauri::Wry>);
 /// Starts or stops the meeting transcript as the tray item does.
 #[cfg(target_os = "macos")]
 pub(crate) fn toggle_meeting_from(app: &AppHandle) {
+    // The item is disabled while a transcript is starting or finishing, as in the menu.
     match app.try_state::<MeetingItem>() {
-        Some(item) => toggle_meeting(app, &item.0),
+        Some(item) if item.0.is_enabled().unwrap_or(true) => toggle_meeting(app, &item.0),
+        Some(_) => log::info!("a meeting transcript is already starting or finishing"),
         None => log::error!("meeting menu item is not ready"),
     }
 }

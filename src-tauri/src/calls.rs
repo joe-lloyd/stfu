@@ -37,6 +37,10 @@ pub struct Watch {
 }
 
 impl Watch {
+    pub fn in_call(&self) -> bool {
+        self.call.is_some()
+    }
+
     pub fn step(&mut self, mic: &Mic, transcribing: bool) -> Option<Prompt> {
         match (mic, self.call.is_some()) {
             (Mic::Unknown, _) => None,
@@ -268,6 +272,9 @@ mod mac {
                 let transcribing = crate::meeting::running();
                 if !remind || !crate::syscap::supported() {
                     watch = Watch::default();
+                    if SHOWING.load(Ordering::SeqCst) != NONE {
+                        hide(&app);
+                    }
                     continue;
                 }
                 match watch.step(&check(&apps), transcribing) {
@@ -276,7 +283,7 @@ mod mac {
                         offered_at = Instant::now();
                         show(&app, &prompt);
                     }
-                    None => tidy(&app, transcribing, offered_at.elapsed()),
+                    None => tidy(&app, transcribing, watch.in_call(), offered_at.elapsed()),
                 }
             }
         });
@@ -286,11 +293,11 @@ mod mac {
     }
 
     /// Takes a prompt away once it no longer applies: a transcript was started or stopped some
-    /// other way, or an offer went unanswered.
-    fn tidy(app: &AppHandle, transcribing: bool, shown_for: Duration) {
+    /// other way, an offer went unanswered, or a call that ended is back (the next meeting).
+    fn tidy(app: &AppHandle, transcribing: bool, in_call: bool, shown_for: Duration) {
         let stale = match SHOWING.load(Ordering::SeqCst) {
             OFFERED => transcribing || shown_for > OFFER_FOR,
-            ENDED => !transcribing,
+            ENDED => !transcribing || in_call,
             _ => false,
         };
         if stale {

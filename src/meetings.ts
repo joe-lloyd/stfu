@@ -146,8 +146,8 @@ $("mt-remind").addEventListener("change", async () => {
   try {
     await invoke("meeting_set_remind", { on: box.checked });
   } catch (e) {
-    box.checked = !box.checked;
     status("mt-apps-status", String(e), "err");
+    box.checked = (await invoke<MeetingStatus>("meeting_status")).remind;
   }
 });
 $("mt-download").addEventListener("click", () => void download());

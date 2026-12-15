@@ -59,6 +59,7 @@ struct Active {
 static CAPTURING: AtomicBool = AtomicBool::new(false);
 
 /// True while a dictation has the microphone open.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn capturing() -> bool {
     CAPTURING.load(Ordering::SeqCst)
 }
