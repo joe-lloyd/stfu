@@ -12,12 +12,10 @@ mod hotkey;
 mod inject;
 mod lang;
 mod llm;
-#[cfg(target_os = "macos")]
 mod local_stt;
 mod loudness;
 #[cfg(target_os = "macos")]
 mod meeting;
-#[cfg(target_os = "macos")]
 mod models;
 #[cfg(target_os = "macos")]
 mod permissions;
@@ -841,7 +839,6 @@ pub fn run() {
 
             warm::spawn_keeper(shared.clone());
             // Speech to text on this machine: fetch its model on first run.
-            #[cfg(target_os = "macos")]
             local_stt::ensure_model(app.handle(), &config);
             #[cfg(target_os = "macos")]
             calls::spawn(app.handle().clone(), shared.clone());
@@ -921,8 +918,7 @@ fn pipeline_loop(
                         let snapshot = cfg.read().unwrap().clone();
                         let style = take_style(&snapshot, false);
                         // The local speech model loads in ~25 ms, while you speak.
-                        #[cfg(target_os = "macos")]
-                        if snapshot.local_stt == config::LocalStt::First && snapshot.local_stt.wanted() {
+                        if snapshot.local_stt == config::LocalStt::First {
                             local_stt::preload();
                         }
                         if warm::wanted(&snapshot) {
@@ -1076,7 +1072,6 @@ async fn process(
     rec.stt.api = cfg.stt().api.clone();
     rec.stt.model = cfg.stt().model.clone();
     // A missing local model starts downloading now; this take goes to the server meanwhile.
-    #[cfg(target_os = "macos")]
     local_stt::ensure_model(app, cfg);
     // Kept to check the audio if the transcript is one of Whisper's answers to silence.
     let heard = wav.clone();
@@ -1084,7 +1079,6 @@ async fn process(
     rec.stt.duration_ms = t0.elapsed().as_millis() as u64;
     let raw = match transcribed {
         Ok(h) => {
-            #[cfg(target_os = "macos")]
             if h.engine == stt::Engine::Local {
                 rec.stt.base_url = String::new();
                 rec.stt.api = Some("local".into());

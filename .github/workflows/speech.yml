@@ -1,0 +1,83 @@
+# Runs the speech model built into stfu on every platform whenever the speech-to-text code changes.
+# The unit tests check the code around the model; this checks the model itself transcribes, with
+# the server answering 429 like Groq's free tier after its 100th take of the day.
+name: speech
+
+on:
+  pull_request:
+    paths:
+      - "src-tauri/src/local_stt.rs"
+      - "src-tauri/src/models.rs"
+      - "src-tauri/src/stt.rs"
+      - "src-tauri/src/audio.rs"
+      - "src-tauri/Cargo.toml"
+      - "src-tauri/Cargo.lock"
+      - ".github/workflows/speech.yml"
+  push:
+    branches: ["main"]
+    paths:
+      - "src-tauri/src/local_stt.rs"
+      - "src-tauri/src/models.rs"
+      - "src-tauri/src/stt.rs"
+      - "src-tauri/src/audio.rs"
+      - "src-tauri/Cargo.toml"
+      - "src-tauri/Cargo.lock"
+      - ".github/workflows/speech.yml"
+  workflow_dispatch:
+
+jobs:
+  transcribe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Where stfu keeps its models on each platform (see models.rs).
+          - os: macos-latest
+            models: ~/Library/Application Support/stfu/models
+          - os: windows-latest
+            models: ~/AppData/Local/stfu/models
+          - os: ubuntu-22.04
+            models: ~/.local/share/stfu/models
+    runs-on: ${{ matrix.os }}
+    env:
+      # The same processor tier as release.yml (see there), so this tests what ships.
+      TRANSCRIBE_CMAKE_ARGS: ${{ matrix.os != 'macos-latest' && '-DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON -DGGML_AVX512=OFF' || '' }}
+      # JFK's inaugural address, in the public domain, as whisper.cpp ships it for its own tests.
+      SAMPLE_URL: https://raw.githubusercontent.com/ggml-org/whisper.cpp/b0a11594aec50892a02cd8d129eee2dfe93a8bb8/samples/jfk.wav
+      SAMPLE_SHA256: 59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Linux build dependencies
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
+            libasound2-dev libxdo-dev libx11-dev libxi-dev libxtst-dev libssl-dev
+
+      # The model is 528 MB, so it is fetched once per platform and kept by its checksum.
+      - name: Cached speech model
+        id: model
+        uses: actions/cache@v4
+        with:
+          path: ${{ matrix.models }}
+          key: stfu-model-${{ runner.os }}-2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89
+      - name: Download the speech model the way the app does
+        if: steps.model.outputs.cache-hit != 'true'
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib -- --ignored --exact local_stt::tests::downloads_the_dictation_model
+
+      - name: Sample recording
+        shell: bash
+        run: |
+          curl -fsSL -o jfk.wav "$SAMPLE_URL"
+          if command -v sha256sum >/dev/null; then sum=sha256sum; else sum="shasum -a 256"; fi
+          echo "$SAMPLE_SHA256  jfk.wav" | $sum -c -
+
+      - name: Transcribe it here while the server is rate-limited
+        env:
+          STFU_LOCAL_WAV: ${{ github.workspace }}/jfk.wav
+          STFU_LOCAL_EXPECT: ask not what your country can do for you
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib -- --ignored --exact stt::tests::a_rate_limited_server_still_gets_the_words_out --nocapture

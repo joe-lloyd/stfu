@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { applyHistoryConfig, historyOptions, showHistory, type HistoryConfig } from "./history";
 import { meetingOptions, showMeetings, type MeetingConfig } from "./meetings";
 import { applyDictionary, dictionaryEntries, type DictEntry } from "./dictionary";
+import { HERE } from "./here";
 
 interface SttConfig { base_url: string; api: string | null; model: string; api_key: string; language: string }
 interface LlmConfig { enabled: boolean; base_url: string; model: string; api_key: string; timeout_secs: number; wire: string | null }
@@ -165,24 +166,28 @@ async function saveWarm() {
   }
 }
 
-/** Speech to text on this Mac: the mode, and whether its model is here yet. */
-let localSttSupported = false;
+/** False on a processor the built-in model cannot run on: then only the provider transcribes. */
+let localSttSupported = true;
 
+/** Speech to text on this machine: the mode, and whether its model is here yet. */
 async function showLocalStt() {
   const s = await invoke<LocalSttStatus>("local_stt_status");
   localSttSupported = s.supported;
-  $("local-stt").hidden = !s.supported;
-  if (!s.supported) return;
-  $<HTMLSelectElement>("local-stt-mode").value = s.mode;
-  $("local-stt-model").textContent = s.ready
-    ? `${s.model_name} is downloaded. Audio transcribed here stays on this Mac; a cloud clean-up model still gets the text.`
-    : s.downloading
-      ? `Downloading ${s.model_name}…`
-      : `${s.model_name}, ${s.model_mb} MB. Downloaded once, then it works offline.`;
-  $("local-stt-download").hidden = s.ready || s.downloading;
-  $("local-stt-delete").hidden = !s.ready;
+  $("local-stt-label").textContent = `Transcribe on ${HERE}`;
+  const mode = $<HTMLSelectElement>("local-stt-mode");
+  mode.value = s.mode;
+  mode.disabled = !s.supported;
+  $("local-stt-model").textContent = !s.supported
+    ? `This processor has no AVX2, which ${s.model_name} needs, so every take goes to the provider below.`
+    : s.ready
+      ? `${s.model_name} is downloaded. Audio transcribed here stays on ${HERE}; a cloud clean-up model still gets the text.`
+      : s.downloading
+        ? `Downloading ${s.model_name}…`
+        : `${s.model_name}, ${s.model_mb} MB. Downloaded once, then it works offline.`;
+  $("local-stt-download").hidden = !s.supported || s.ready || s.downloading;
+  $("local-stt-delete").hidden = !s.supported || !s.ready;
   $("stt-provider-label").textContent =
-    s.mode === "first" ? "Backup provider: while the model downloads, or if it fails" : "Provider";
+    s.supported && s.mode === "first" ? "Backup provider: while the model downloads, or if it fails" : "Provider";
 }
 
 async function saveLocalStt() {
@@ -313,7 +318,7 @@ function collect(): Config {
     stfu: cfg.stfu,
     // Owned by the warm-up dropdown, which saves it on its own.
     warm: cfg.warm,
-    // Owned by the "Transcribe on this Mac" dropdown, which saves it on its own.
+    // Owned by the "Transcribe on this Mac/PC" dropdown, which saves it on its own.
     local_stt: cfg.local_stt,
   };
 }
@@ -440,7 +445,7 @@ async function load() {
   if (await invoke<boolean>("take_history_prompt")) showTab("history");
 
   const p = profileByName(editing);
-  // Transcribed on this Mac first, a take needs no speech-to-text key.
+  // Transcribed on this machine first, a take needs no speech-to-text key.
   const localFirst = localSttSupported && (cfg.local_stt ?? "first") === "first";
   if (!p.stt.api_key && !localFirst) setStatus("stt-status", "No key yet. Click “Get a key”, paste it here, then Test.");
   if (!p.llm.api_key && p.llm.enabled) setStatus("llm-status", "No key yet. Click “Get a key”, paste it here, then Test.");

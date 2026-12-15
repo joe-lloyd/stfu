@@ -36,11 +36,20 @@ pub enum Engine {
 impl Engine {
     pub fn name(self) -> &'static str {
         match self {
-            Engine::Local => "this Mac",
+            Engine::Local => HERE,
             Engine::Server => "the server",
         }
     }
 }
+
+/// What the machine stfu runs on is called, as in "transcribed on this Mac" (src/here.ts too).
+pub const HERE: &str = if cfg!(target_os = "macos") {
+    "this Mac"
+} else if cfg!(target_os = "windows") {
+    "this PC"
+} else {
+    "this computer"
+};
 
 /// A take's transcript, and what it took to get it.
 pub struct Heard {
@@ -54,7 +63,6 @@ pub struct Heard {
 
 /// The order to try the engines in. The model inside stfu only takes part once it is downloaded,
 /// and the server only when it has a key (or needs none); either may be all there is.
-/// `local_ready` is always false off macOS, where the model is not built.
 pub fn plan(mode: LocalStt, local_ready: bool, server_usable: bool) -> Vec<Engine> {
     let local = mode != LocalStt::Off && local_ready;
     let order: &[Engine] = match mode {
@@ -78,7 +86,7 @@ pub async fn transcribe_take(client: &reqwest::Client, cfg: &Config, wav: Vec<u8
     if order.is_empty() {
         // Nothing can transcribe. With no key, a model still on its way is the reason to give: a
         // first launch needs no key, so its first takes may beat the download.
-        if cfg.local_stt.wanted() {
+        if cfg.local_stt.wanted() && crate::local_stt::cpu_supported() {
             bail!("the speech model is not downloaded yet (Settings shows its progress), and there is no speech-to-text key to use a server meanwhile");
         }
         // Otherwise the server's own error says what is missing.
@@ -109,28 +117,16 @@ pub async fn transcribe_take(client: &reqwest::Client, cfg: &Config, wav: Vec<u8
     Err(anyhow!("{}", failed.join("; ")))
 }
 
-#[cfg(target_os = "macos")]
 fn local_ready() -> bool {
     crate::local_stt::ready()
 }
 
-#[cfg(not(target_os = "macos"))]
-fn local_ready() -> bool {
-    false
-}
-
-#[cfg(target_os = "macos")]
 async fn transcribe_local(cfg: &Config, wav: Vec<u8>) -> Result<(String, serde_json::Value)> {
     let cfg = cfg.clone();
     let heard = tokio::task::spawn_blocking(move || crate::local_stt::transcribe(&wav, &cfg))
         .await
         .map_err(|e| anyhow!("the local speech model stopped: {e}"))??;
     Ok((heard.text, heard.response))
-}
-
-#[cfg(not(target_os = "macos"))]
-async fn transcribe_local(_cfg: &Config, _wav: Vec<u8>) -> Result<(String, serde_json::Value)> {
-    Err(anyhow!("speech to text on this machine is macOS only for now"))
 }
 
 /// Sends a WAV to a transcription server: OpenAI-compatible by default, whisper.cpp's
@@ -230,7 +226,6 @@ mod tests {
 
     /// A server on this machine that answers every request like Groq's free tier on its 101st
     /// take of the day. Returns its base URL.
-    #[cfg(target_os = "macos")]
     fn rate_limited_server() -> String {
         use std::io::{BufRead, BufReader, Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -264,7 +259,8 @@ mod tests {
     /// The model inside stfu takes over from a rate-limited server, and is used first when it
     /// should be. Needs the model in the app folder (point HOME at a copy to keep it apart):
     /// `HOME=<dir> STFU_LOCAL_WAV=take.wav cargo test -- --ignored --nocapture rate_limited`.
-    #[cfg(target_os = "macos")]
+    /// With `STFU_LOCAL_EXPECT` set, the transcript must also contain those words (CI checks a
+    /// known recording this way on every platform, see .github/workflows/speech.yml).
     #[test]
     #[ignore]
     fn a_rate_limited_server_still_gets_the_words_out() {
@@ -281,6 +277,16 @@ mod tests {
         assert_eq!(heard.engine, Engine::Local);
         assert!(heard.fell_back.as_deref().is_some_and(|why| why.contains("429")), "{:?}", heard.fell_back);
         assert!(heard.text.split_whitespace().count() >= 3, "{:?}", heard.text);
+        if let Ok(expect) = std::env::var("STFU_LOCAL_EXPECT") {
+            let words = |s: &str| {
+                s.to_lowercase()
+                    .split(|c: char| !c.is_alphanumeric() && c != '\'')
+                    .filter(|w| !w.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            assert!(words(&heard.text).contains(&words(&expect)), "expected {expect:?} in {:?}", heard.text);
+        }
 
         cfg.local_stt = LocalStt::First;
         let t = std::time::Instant::now();

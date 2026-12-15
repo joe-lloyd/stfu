@@ -12,7 +12,7 @@ hold hotkey -> record mic -> release -> speech-to-text -> LLM cleanup -> Cmd/Ctr
 
 - Rust core (Tauri 2): global hotkey via a native CGEventTap on macOS and `rdev` on Windows, audio via `cpal`, paste via clipboard + `enigo`.
 - Tiny TypeScript webview for the waveform pill. No settings UI yet: edit `config.json`.
-- Speech-to-text: on macOS a model built into stfu transcribes every take on the machine, with no key and no rate limit (see [Speech to text on this Mac](#speech-to-text-on-this-mac)). The profile's provider, any OpenAI-compatible `/audio/transcriptions` endpoint (Groq `whisper-large-v3-turbo` by default), is the backup, and the only option on Windows and Linux.
+- Speech-to-text: a model built into stfu transcribes every take on the machine, on macOS, Windows and Linux, with no key and no rate limit (see [Speech to text on this machine](#speech-to-text-on-this-machine)). The profile's provider, any OpenAI-compatible `/audio/transcriptions` endpoint (Groq `whisper-large-v3-turbo` by default), is the backup.
 - Cleanup: any OpenAI-compatible `/chat/completions` endpoint. Default is Groq `qwen/qwen3.8-27b` on the free tier, so one Groq key covers both roles. OpenCode Zen, OpenAI and local Ollama are presets too.
 
 ## Install (one command)
@@ -53,11 +53,11 @@ scripts/release.sh 0.10.0
 
 It bumps the version in `package.json`, `tauri.conf.json`, `Cargo.toml` and `Cargo.lock` on a `release/v0.10.0` branch, opens and merges a `release: v0.10.0` pull request, then tags the merged commit and pushes the tag. It needs an authenticated `gh`. The tag starts `release.yml`, which builds macOS (universal), Windows (x64) and Linux (x64) and publishes a release with the install commands in its notes.
 
-`check.yml` type-checks all three platforms on every pull request and every push to `main`. Both workflows run on GitHub-hosted runners; change `runs-on` to a self-hosted label to move a job onto a lab machine.
+`check.yml` type-checks all three platforms on every pull request and every push to `main`. `speech.yml` runs the built-in speech model on all three whenever the speech-to-text code changes: with the server answering 429, it must still transcribe a public-domain recording (JFK's "ask not what your country can do for you", a whisper.cpp sample). Both workflows run on GitHub-hosted runners; change `runs-on` to a self-hosted label to move a job onto a lab machine.
 
 ## Build from source
 
-Prerequisites: Rust (`rustup`), Node 20+, pnpm. On macOS, Xcode command line tools. On Windows, the WebView2 runtime (preinstalled on Windows 11) and the MSVC build tools.
+Prerequisites: Rust (`rustup`), Node 20+, pnpm, and CMake with a C++ compiler for the speech model (transcribe.cpp). On macOS, Xcode command line tools. On Windows, the WebView2 runtime (preinstalled on Windows 11) and the MSVC build tools.
 
 ```sh
 pnpm install --ignore-scripts
@@ -75,17 +75,17 @@ The chosen language does two things. It is passed to the transcriber as a hint, 
 
 Selecting a language never causes translation. With Dutch selected, an English sentence still comes out in English. That is deliberate: telling a model to "write the output in Dutch" makes it translate the occasional English dictation, which was measured and rejected.
 
-## Speech to text on this Mac
+## Speech to text on this machine
 
-On macOS every take is transcribed on the machine by default, by a model built into stfu: no server, no key, no rate limit, and it works offline. Cloud speech-to-text has limits that dictation runs into: Groq's free tier stops after 100 takes a day, and a busy day of dictation is 180. The profile's speech-to-text stays set up as the backup, so a take is only lost when both fail. Choose in Settings > Speech to text > **Transcribe on this Mac**:
+Every take is transcribed on the machine by default, on macOS, Windows and Linux, by a model built into stfu: no server, no key, no rate limit, and it works offline. Cloud speech-to-text has limits that dictation runs into: Groq's free tier stops after 100 takes a day, and a busy day of dictation is 180. The profile's speech-to-text stays set up as the backup, so a take is only lost when both fail. Choose in Settings > Speech to text > **Transcribe on this Mac** (**this PC** on Windows, **this computer** on Linux):
 
 | Setting | Tried first | Then |
 |---|---|---|
-| Every take (default) | this Mac | the profile's provider, while the model downloads, for a language it does not know, or if it fails |
-| Only when the provider below fails | the profile's provider | this Mac, on a rate limit, no network or any other error |
+| Every take (default) | this machine | the profile's provider, while the model downloads, for a language it does not know, or if it fails |
+| Only when the provider below fails | the profile's provider | this machine, on a rate limit, no network or any other error |
 | Never | the profile's provider | nothing |
 
-The model is Cohere Transcribe 2.0 nano, 528 MB. stfu downloads it by itself the first time it starts, checks it against its SHA-256 and keeps it in `~/Library/Application Support/stfu/models/`; until then takes go to the profile's provider. It loads in about 25 ms when the hotkey goes down and is freed after 10 minutes without a take. Its weights are memory-mapped, so while it is loaded it holds about 20 MB the system cannot take back, and about 130 MB after a one-minute take. History marks takes transcribed on the Mac, and takes where the backup stepped in, with a badge; the details say why the first one failed. Stored as `local_stt: "first" | "backup" | "off"` in the config file.
+The model is Cohere Transcribe 2.0 nano, 528 MB. stfu downloads it by itself the first time it starts, checks it against its SHA-256 and keeps it in `~/Library/Application Support/stfu/models/` on macOS, `%LOCALAPPDATA%\stfu\models\` on Windows (out of the roaming profile) and `~/.local/share/stfu/models/` on Linux; until then takes go to the profile's provider. It loads in about 25 ms when the hotkey goes down and is freed after 10 minutes without a take. Its weights are memory-mapped, so while it is loaded it holds about 20 MB the system cannot take back, and about 130 MB after a one-minute take (measured on macOS). History marks takes transcribed on the machine, and takes where the backup stepped in, with a badge; the details say why the first one failed. Stored as `local_stt: "first" | "backup" | "off"` in the config file.
 
 **Why this model.** Measured on 100 real dictations (23 minutes, 1.5 to 64 s each), against what Groq's `whisper-large-v3-turbo` heard for the same takes, on an M5 Pro's CPU. "Differs" counts words that differ after ignoring case, punctuation and ums, so it is not an error rate: Groq makes mistakes too, and a model that leaves out "I mean" or a repeated word is counted against.
 
@@ -98,7 +98,7 @@ The model is Cohere Transcribe 2.0 nano, 528 MB. stfu downloads it by itself the
 | Moonshine streaming small | 199 MB | 8.6% | | |
 | Granite Speech 5.0 470M | 506 MB | 11.7% | | |
 
-The clean style matters most when clean-up is off or fails and the transcript is pasted as it is: it leaves out ums, repetitions and false starts. There were none in its 100 transcripts, against 83 from Parakeet 0.6B v2 and 9 from Groq. The 8-bit files were both more accurate and faster than the 5-bit ones. It runs on the CPU with the performance cores plus two threads: on the M5 Pro 8 threads beat 6, 10 were no better, 12 or more were slower. It knows 14 languages: English, Dutch, French, German, Italian, Spanish, Portuguese, Greek, Polish, Chinese, Japanese, Korean, Vietnamese and Arabic, and detects which one when the profile is set to auto-detect. A Dutch sentence came out word for word. Takes in any other language go to the profile's provider. It takes no vocabulary hint, so the dictionary's words reach it only through the replacements and the clean-up model.
+The clean style matters most when clean-up is off or fails and the transcript is pasted as it is: it leaves out ums, repetitions and false starts. There were none in its 100 transcripts, against 83 from Parakeet 0.6B v2 and 9 from Groq. The 8-bit files were both more accurate and faster than the 5-bit ones. It runs on the CPU. On Apple silicon it uses the performance cores plus two threads: on the M5 Pro 8 threads beat 6, 10 were no better, 12 or more were slower. On Windows and Linux it uses half the logical cores, at most 8, and needs a processor with AVX2 (Intel since 2013, AMD since 2015): the release builds target that tier rather than the build machine's processor, and on an older one Settings says so and every take goes to the profile's provider. The speeds above are from the Mac; on every platform, `speech.yml` transcribes a known recording with it whenever the speech-to-text code changes. It knows 14 languages: English, Dutch, French, German, Italian, Spanish, Portuguese, Greek, Polish, Chinese, Japanese, Korean, Vietnamese and Arabic, and detects which one when the profile is set to auto-detect. A Dutch sentence came out word for word. Takes in any other language go to the profile's provider. It takes no vocabulary hint, so the dictionary's words reach it only through the replacements and the clean-up model.
 
 ## Profiles: cloud for speed, local for privacy
 
@@ -281,11 +281,11 @@ macOS 13 or newer. Choose **Start meeting transcript** in the menu bar when a ca
 ## Behaviour details
 
 - Taps shorter than 300 ms are ignored.
-- Holding the hotkey without speaking pastes nothing. Whisper answers silence with a stock phrase, almost always "Thank you.", and the model on this Mac answers a tap with "Yeah.", "Mm-hmm." or "Okay.", so a transcript that is only such a phrase is dropped when the audio has no voice in it (too quiet, or none of a voice's steady pitch). Any other transcript is never touched. Digital silence, from a muted microphone, is never sent to the model on this Mac at all.
+- Holding the hotkey without speaking pastes nothing. Whisper answers silence with a stock phrase, almost always "Thank you.", and the built-in model answers a tap with "Yeah.", "Mm-hmm." or "Okay.", so a transcript that is only such a phrase is dropped when the audio has no voice in it (too quiet, or none of a voice's steady pitch). Any other transcript is never touched. Digital silence, from a muted microphone, is never sent to the model on this Mac at all.
 - The clipboard is restored to its previous text ~250 ms after pasting, unless no text field has focus: then the dictation stays on the clipboard so it is not lost, and the pill says "Copied to clipboard". Settings > "Leave the dictation on the clipboard" also offers Always and Never. macOS only; the check uses Accessibility. Chrome and Electron apps (Slack, VS Code, Teams, ...) do not report their focused element, so there the old clipboard comes back as before.
 - The last dictation is always one click away: **Copy last dictation** in the menu bar, or the Last dictation card at the top of Settings.
 - If the LLM call fails or times out, the raw transcript is pasted so you never lose a dictation.
-- If speech-to-text fails (a rate limit, no network), the other engine transcribes the take: the profile's provider when the model on this Mac fails, and the model on this Mac when the provider fails (see [Speech to text on this Mac](#speech-to-text-on-this-mac)).
+- If speech-to-text fails (a rate limit, no network), the other engine transcribes the take: the profile's provider when the built-in model fails, and the built-in model when the provider fails (see [Speech to text on this machine](#speech-to-text-on-this-machine)).
 - Errors show in the pill for 2.5 s and in the log (`RUST_LOG=info`).
 
 ## If it is not working
@@ -299,7 +299,8 @@ Beyond that:
 | Hotkey does nothing, no pill appears | Input Monitoring missing, or another dictation app (Wispr Flow, macOS dictation on Fn) is grabbing the same key |
 | Pill appears but the wave is flat | Microphone missing or the wrong input device is selected in the OS |
 | Text is transcribed but nothing is pasted | Accessibility missing, or the target app refuses synthetic paste |
-| "no speech-to-text API key" | No key saved yet, and the model on this Mac is not downloaded yet or is off; add a key in Settings and press Test, or wait for the download |
+| "no speech-to-text API key" | No key saved yet, and Transcribe on this machine is set to Never; add a key in Settings and press Test, or pick another option |
+| "the speech model is not downloaded yet" | No key saved yet, and the built-in model is still downloading (Settings shows its progress) or its download failed; wait, press Download, or add a key |
 
 The log is at `~/Library/Application Support/stfu/stfu.log` on macOS and `%APPDATA%\stfu\stfu.log` on Windows. It records each permission's state at startup.
 

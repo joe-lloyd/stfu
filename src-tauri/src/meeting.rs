@@ -403,9 +403,7 @@ mod tests {
         }))
         .unwrap();
         assert!(model_ready());
-        let mut sha = crate::models::Sha256::new();
-        sha.update(&std::fs::read(model_path().unwrap()).unwrap());
-        assert_eq!(sha.finish(), MODEL.sha256);
+        assert_eq!(crate::models::sha256(&std::fs::read(model_path().unwrap()).unwrap()), MODEL.sha256);
     }
 
     /// Runs a 16 kHz mono WAV through the same chunking and model as a meeting, as the "Others"

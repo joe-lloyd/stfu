@@ -127,9 +127,9 @@ pub enum LocalStt {
 }
 
 impl LocalStt {
-    /// Whether the model inside stfu is wanted at all. Never off macOS, where it is not built.
+    /// Whether the model inside stfu is wanted at all.
     pub fn wanted(self) -> bool {
-        cfg!(target_os = "macos") && self != LocalStt::Off
+        self != LocalStt::Off
     }
 }
 
@@ -479,7 +479,8 @@ impl Config {
     /// key while it runs on this machine first, even before its model has downloaded: the model
     /// is fetched by itself, and the clean-up key is the one worth asking for.
     pub fn needs_setup(&self) -> bool {
-        let stt = self.stt_key().is_some() || (self.local_stt == LocalStt::First && self.local_stt.wanted());
+        let here = self.local_stt == LocalStt::First && crate::local_stt::cpu_supported();
+        let stt = self.stt_key().is_some() || here;
         !stt || (self.llm().enabled && self.llm_key().is_none())
     }
 
@@ -589,22 +590,22 @@ mod tests {
     }
 
     #[test]
-    fn an_existing_config_transcribes_on_this_mac_first() {
+    fn an_existing_config_transcribes_on_this_machine_first() {
         let cfg: Config = serde_json::from_str(r#"{"hotkey": ["Function"]}"#).unwrap();
         assert_eq!(cfg.local_stt, LocalStt::First);
-        assert_eq!(cfg.local_stt.wanted(), cfg!(target_os = "macos"));
+        assert!(cfg.local_stt.wanted());
         assert!(!LocalStt::Off.wanted());
     }
 
     #[test]
-    fn speech_to_text_on_this_mac_needs_no_key() {
+    fn speech_to_text_on_this_machine_needs_no_key() {
         let mut cfg = Config::default();
         cfg.active_mut().llm.enabled = false;
         assert!(cfg.stt().api_key.is_empty());
         if ["STFU_STT_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY"].iter().any(|k| std::env::var(k).is_ok()) {
             return; // a key in the environment satisfies the check on its own
         }
-        assert_eq!(cfg.needs_setup(), !cfg!(target_os = "macos"));
+        assert!(!cfg.needs_setup());
         cfg.local_stt = LocalStt::Backup;
         assert!(cfg.needs_setup(), "a backup only runs once the server has failed, so the server needs its key");
     }

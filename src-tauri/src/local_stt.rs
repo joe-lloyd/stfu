@@ -3,9 +3,9 @@
 //! The model is downloaded once (checked against its SHA-256). It loads in about 25 ms, so it is
 //! loaded when the hotkey goes down, while you speak, and freed after `IDLE` without a take. Its
 //! weights are memory-mapped from the file, so even while loaded it costs little memory the OS
-//! cannot take back (20 MB loaded, 126 MB after a 64 s take). Every take runs on the CPU: Metal
-//! hangs model loads on Intel Macs with AMD graphics, and the CPU is already far faster than
-//! real time (see `MODEL`).
+//! cannot take back (20 MB loaded, 126 MB after a 64 s take on macOS). Every take runs on the CPU,
+//! on every platform: Metal hangs model loads on Intel Macs with AMD graphics, and the CPU is
+//! already far faster than real time (see `MODEL`).
 
 use crate::config::Config;
 use crate::models::ModelFile;
@@ -101,15 +101,17 @@ fn refusal(languages: &[String], detects: bool, language: &str) -> Option<String
     (!known).then(|| format!("{} does not know the language {language:?}", MODEL.name))
 }
 
-/// The performance cores and two more. Measured on an M5 Pro (6 performance, 12 efficiency
-/// cores): 8 threads beat 6, 10 were no better, and 12 or more were slower.
+/// On Apple silicon the performance cores and two more. Measured on an M5 Pro (6 performance, 12
+/// efficiency cores): 8 threads beat 6, 10 were no better, and 12 or more were slower. Elsewhere
+/// half the logical cores, at most 8: the physical cores of a PC with two threads per core, which
+/// is what ggml runs best on.
 fn threads() -> i32 {
     let all = std::thread::available_parallelism().map_or(4, |n| n.get());
     #[cfg(target_os = "macos")]
     if let Some(n) = sysctl_u32("hw.perflevel0.physicalcpu").filter(|n| *n > 0) {
         return (n as usize + 2).min(all) as i32;
     }
-    all as i32
+    (all / 2).clamp(1, 8) as i32
 }
 
 #[cfg(target_os = "macos")]
@@ -141,7 +143,24 @@ fn engine() -> std::sync::MutexGuard<'static, Option<Engine>> {
 
 /// True once the model file is here, so a take can be transcribed on this machine.
 pub fn ready() -> bool {
-    MODEL.ready()
+    cpu_supported() && MODEL.ready()
+}
+
+/// Whether this processor has the instructions the speech library was compiled for, so the model
+/// can run at all: without them the first take would end the app with an illegal instruction.
+/// Windows and Linux builds use the AVX2 tier (AVX2, FMA, F16C, BMI2: Intel since 2013, AMD since
+/// 2015), set by `TRANSCRIBE_CMAKE_ARGS` in the workflows; an older PC keeps the profile's
+/// speech-to-text. Every Intel Mac that runs macOS 12 has what the macOS build needs.
+pub fn cpu_supported() -> bool {
+    #[cfg(all(target_arch = "x86_64", not(target_os = "macos")))]
+    {
+        is_x86_feature_detected!("avx2")
+            && is_x86_feature_detected!("fma")
+            && is_x86_feature_detected!("f16c")
+            && is_x86_feature_detected!("bmi2")
+    }
+    #[cfg(not(all(target_arch = "x86_64", not(target_os = "macos"))))]
+    true
 }
 
 /// Loads the model in the background if it is here and not loaded yet: called when the hotkey
@@ -193,6 +212,9 @@ fn unload_when_idle() {
 
 /// Transcribes a recorder WAV. Blocking: a 10 s take is a fifth of a second of CPU.
 pub fn transcribe(wav: &[u8], cfg: &Config) -> Result<Heard> {
+    if !cpu_supported() {
+        bail!("this processor lacks AVX2, which {} needs", MODEL.name);
+    }
     let pcm = wav_to_pcm(wav)?;
     if pcm.iter().all(|s| s.abs() < SILENT) {
         log::info!("the take is digital silence, nothing to transcribe");
@@ -266,7 +288,7 @@ struct Progress {
 /// Settings hears `local-stt-progress` about four times a second and `local-stt-changed` when it
 /// ends. Cheap to call on every take.
 pub fn ensure_model(app: &AppHandle, cfg: &Config) {
-    if !cfg.local_stt.wanted() || ready() {
+    if !cfg.local_stt.wanted() || !cpu_supported() || ready() {
         return;
     }
     if MODEL.downloading() || LAST_FAILURE.lock().unwrap().is_some_and(|t| t.elapsed() < RETRY_AFTER) {
@@ -274,7 +296,7 @@ pub fn ensure_model(app: &AppHandle, cfg: &Config) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        log::info!("downloading the local speech model: {} ({} MB)", MODEL.name, MODEL.bytes / 1_000_000);
+        log::info!("downloading the local speech model: {} ({} MB)", MODEL.name, MODEL.mb());
         let started = Instant::now();
         let mut last = Instant::now();
         let progress_app = app.clone();
@@ -392,9 +414,13 @@ mod tests {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(MODEL.download(|_, _| {})).unwrap();
         assert!(ready());
-        let mut sha = crate::models::Sha256::new();
-        sha.update(&std::fs::read(MODEL.path().unwrap()).unwrap());
-        assert_eq!(sha.finish(), MODEL.sha256);
+        assert_eq!(crate::models::sha256(&std::fs::read(MODEL.path().unwrap()).unwrap()), MODEL.sha256);
+    }
+
+    /// Every CI runner, and any PC since 2015, has what the model was compiled for.
+    #[test]
+    fn this_processor_can_run_the_model() {
+        assert!(cpu_supported());
     }
 
     #[test]
