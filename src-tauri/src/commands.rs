@@ -661,17 +661,21 @@ pub fn local_stt_status(state: State<'_, SharedConfig>) -> LocalSttStatus {
 
 /// Saves how speech to text on this machine shares the work with the profile's, and applies it:
 /// the model is fetched if it is now wanted and missing, and freed if it is no longer wanted.
-#[tauri::command]
+/// Off the main thread: freeing the model waits for a take that is being transcribed.
+#[tauri::command(async)]
 pub fn set_local_stt(
     app: tauri::AppHandle,
     state: State<'_, SharedConfig>,
     mode: crate::config::LocalStt,
 ) -> Result<(), String> {
     let cfg = {
-        let mut cfg = state.write().unwrap();
+        let mut live = state.write().unwrap();
+        let mut cfg = live.clone();
         cfg.local_stt = mode;
+        // Only a saved mode takes effect, so a failed save leaves takes as they were.
         cfg.save().map_err(|e| format!("{e:#}"))?;
-        cfg.clone()
+        *live = cfg.clone();
+        cfg
     };
     log::info!("speech to text on this machine: {mode:?}");
     #[cfg(target_os = "macos")]
@@ -697,7 +701,8 @@ pub async fn local_stt_download(app: tauri::AppHandle) -> Result<(), String> {
     }
 }
 
-#[tauri::command]
+/// Off the main thread, like `set_local_stt`: the model is freed first.
+#[tauri::command(async)]
 pub fn local_stt_delete() -> Result<(), String> {
     #[cfg(target_os = "macos")]
     return crate::local_stt::delete().map_err(|e| format!("{e:#}"));

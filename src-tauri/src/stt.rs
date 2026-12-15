@@ -54,8 +54,9 @@ pub struct Heard {
 
 /// The order to try the engines in. The model inside stfu only takes part once it is downloaded,
 /// and the server only when it has a key (or needs none); either may be all there is.
+/// `local_ready` is always false off macOS, where the model is not built.
 pub fn plan(mode: LocalStt, local_ready: bool, server_usable: bool) -> Vec<Engine> {
-    let local = mode.wanted() && local_ready;
+    let local = mode != LocalStt::Off && local_ready;
     let order: &[Engine] = match mode {
         LocalStt::First => &[Engine::Local, Engine::Server],
         LocalStt::Backup | LocalStt::Off => &[Engine::Server, Engine::Local],

@@ -175,7 +175,7 @@ async function showLocalStt() {
   if (!s.supported) return;
   $<HTMLSelectElement>("local-stt-mode").value = s.mode;
   $("local-stt-model").textContent = s.ready
-    ? `${s.model_name} is downloaded. Takes transcribed here never leave this Mac.`
+    ? `${s.model_name} is downloaded. Audio transcribed here stays on this Mac; a cloud clean-up model still gets the text.`
     : s.downloading
       ? `Downloading ${s.model_name}…`
       : `${s.model_name}, ${s.model_mb} MB. Downloaded once, then it works offline.`;
