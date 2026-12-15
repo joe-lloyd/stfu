@@ -19,9 +19,13 @@ interface Config {
   meeting?: MeetingConfig;
   dictionary?: DictEntry[];
   stfu?: StfuConfig;
+  warm?: WarmMode;
 }
 interface StfuConfig { on: boolean; key: string }
 type ClipboardMode = "when_no_text_field" | "always" | "never";
+const WARM_MODES = ["press", "always", "off"] as const;
+type WarmMode = (typeof WARM_MODES)[number];
+const LOCAL_HOSTS = ["localhost", "127.0.0.1", "0.0.0.0", "[::1]", "::1"];
 interface HotkeyChoices { keys: { name: string; label: string }[]; current: string[]; label: string }
 interface LastDictation { text: string; ts: string; app: string | null }
 interface LocalStatus { ollama_up: boolean; ollama_models: string[]; whisper_up: boolean }
@@ -128,7 +132,26 @@ function applyLlmProvider(p: string) {
         '<code class="cmd">ollama pull llama3.2:3b</code>' +
         "Anything you have pulled shows up in the list below automatically."
       : "";
+  showWarm();
   void refreshLocalStatus();
+}
+
+/** Warming only applies to a clean-up model on this machine. */
+function showWarm() {
+  const url = $<HTMLInputElement>("llm-url").value.toLowerCase();
+  $("warm-row").hidden = !LOCAL_HOSTS.some((host) => url.includes(host));
+}
+
+async function saveWarm() {
+  const mode = WARM_MODES.find((m) => m === $<HTMLSelectElement>("warm-mode").value);
+  if (!mode) return;
+  try {
+    await invoke("set_warm_mode", { mode });
+    cfg.warm = mode;
+    setStatus("llm-status", "Saved.", "ok");
+  } catch (err) {
+    setStatus("llm-status", String(err), "err");
+  }
 }
 
 async function loadZenModels() {
@@ -213,6 +236,8 @@ function collect(): Config {
     dictionary: dictionaryEntries(),
     // Owned by the STFU section, which saves it on its own.
     stfu: cfg.stfu,
+    // Owned by the warm-up dropdown, which saves it on its own.
+    warm: cfg.warm,
   };
 }
 
@@ -243,6 +268,7 @@ function showProfile(name: string) {
   $<HTMLInputElement>("llm-url").value = p.llm.base_url;
   $<HTMLInputElement>("llm-model").value = p.llm.model;
   $<HTMLInputElement>("llm-key").value = p.llm.api_key;
+  showWarm();
 
   setStatus("stt-status", "");
   setStatus("llm-status", "");
@@ -324,6 +350,7 @@ async function load() {
   applyHistoryConfig(cfg.history);
   applyDictionary(cfg.dictionary);
   $<HTMLSelectElement>("clipboard-mode").value = cfg.clipboard ?? "when_no_text_field";
+  $<HTMLSelectElement>("warm-mode").value = cfg.warm ?? "press";
   showLast(await invoke<LastDictation | null>("last_dictation"));
   $("app-version").textContent = `version ${await invoke<string>("app_version")}`;
 
@@ -528,6 +555,8 @@ $("hotkey-apply").addEventListener("click", () => void applyHotkey());
 $("stfu-on").addEventListener("change", () => void saveStfu());
 $("stfu-key").addEventListener("change", () => void saveStfu());
 $("last-copy").addEventListener("click", () => void copyLast());
+$("warm-mode").addEventListener("change", () => void saveWarm());
+$("llm-url").addEventListener("input", showWarm);
 $("clipboard-mode").addEventListener("change", async (e) => {
   const mode = (e.target as HTMLSelectElement).value as ClipboardMode;
   try {

@@ -33,7 +33,7 @@ pub fn save_config(
     mut cfg: Config,
 ) -> Result<(), String> {
     // The hotkey is owned by `set_hotkey`, which applies it live, the dictionary by
-    // `set_dictionary` and STFU mode by `set_stfu`; a save from a window that loaded the config
+    // `set_dictionary`, STFU mode by `set_stfu` and warming by `set_warm_mode`; a save from a window that loaded the config
     // earlier must not put old values back. Read and written under one lock, so a tray change
     // in between is not lost. The menus are updated after the lock is released.
     {
@@ -42,9 +42,11 @@ pub fn save_config(
         cfg.hotkey_rev = live.hotkey_rev;
         cfg.dictionary = live.dictionary.clone();
         cfg.stfu = live.stfu.clone();
+        cfg.warm = live.warm;
         cfg.save().map_err(|e| format!("{e:#}"))?;
         *live = cfg.clone();
     }
+    crate::warm::nudge();
     sync_profile_menu(&profile_menu, &cfg);
     let code = cfg.stt().language.trim().to_string();
     for (item, (c, _)) in lang_menu.items.iter().zip(lang::LANGUAGES) {
@@ -407,6 +409,7 @@ pub fn set_active_profile(
     }
     let _ = lang_menu.submenu.set_text(format!("Language: {}", lang::label(&code)));
     log::info!("profile switched to {name:?}");
+    crate::warm::nudge();
     let _ = app.emit_to("settings", "config-changed", ());
     Ok(())
 }
@@ -606,6 +609,19 @@ pub fn set_clipboard_mode(
     cfg.clipboard = mode;
     cfg.save().map_err(|e| format!("{e:#}"))?;
     log::info!("clipboard mode: {mode:?}");
+    Ok(())
+}
+
+/// Saves when a local clean-up model is loaded ahead of a take; the keeper applies it at once.
+#[tauri::command]
+pub fn set_warm_mode(state: State<'_, SharedConfig>, mode: crate::config::WarmMode) -> Result<(), String> {
+    {
+        let mut cfg = state.write().unwrap();
+        cfg.warm = mode;
+        cfg.save().map_err(|e| format!("{e:#}"))?;
+    }
+    log::info!("warm mode: {mode:?}");
+    crate::warm::nudge();
     Ok(())
 }
 
