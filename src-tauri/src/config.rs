@@ -103,6 +103,34 @@ pub struct Config {
     /// When a clean-up model on this machine is loaded ahead of a take (see warm.rs).
     #[serde(default)]
     pub warm: WarmMode,
+    /// Speech to text inside stfu, on this machine (see local_stt.rs), and how it shares the work
+    /// with the profile's speech-to-text.
+    #[serde(default)]
+    pub local_stt: LocalStt,
+}
+
+/// Cloud speech-to-text has rate limits (Groq's free tier stops after 100 takes a day) and needs a
+/// network; the model inside stfu has neither. The profile's speech-to-text stays configured
+/// either way, as the other half of the pair.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LocalStt {
+    /// Every take is transcribed on this machine. The profile's speech-to-text is used only while
+    /// the model is still downloading, for a language it does not know, or if it fails.
+    #[default]
+    First,
+    /// The profile's speech-to-text first, and this machine whenever that fails: a rate limit, no
+    /// network, a server that is down.
+    Backup,
+    /// Only the profile's speech-to-text.
+    Off,
+}
+
+impl LocalStt {
+    /// Whether the model inside stfu is wanted at all. Never off macOS, where it is not built.
+    pub fn wanted(self) -> bool {
+        cfg!(target_os = "macos") && self != LocalStt::Off
+    }
 }
 
 /// Ollama unloads a model after five idle minutes, and loading it again made the next take wait
@@ -342,6 +370,7 @@ impl Default for Config {
             dictionary: Vec::new(),
             stfu: StfuConfig::default(),
             warm: WarmMode::default(),
+            local_stt: LocalStt::default(),
         }
     }
 }
@@ -446,9 +475,12 @@ impl Config {
         Ok(())
     }
 
-    /// True when a dictation could not succeed with the current keys.
+    /// True when a dictation could not succeed with the current keys. Speech to text needs no
+    /// key while it runs on this machine first, even before its model has downloaded: the model
+    /// is fetched by itself, and the clean-up key is the one worth asking for.
     pub fn needs_setup(&self) -> bool {
-        self.stt_key().is_none() || (self.llm().enabled && self.llm_key().is_none())
+        let stt = self.stt_key().is_some() || (self.local_stt == LocalStt::First && self.local_stt.wanted());
+        !stt || (self.llm().enabled && self.llm_key().is_none())
     }
 
     /// The speech-to-text key, or a placeholder for a local server that does not need one.
@@ -554,6 +586,27 @@ mod tests {
         assert!(cfg.stt_key().is_some());
         assert!(cfg.llm_key().is_some());
         assert!(!cfg.needs_setup(), "a local profile must not nag for keys");
+    }
+
+    #[test]
+    fn an_existing_config_transcribes_on_this_mac_first() {
+        let cfg: Config = serde_json::from_str(r#"{"hotkey": ["Function"]}"#).unwrap();
+        assert_eq!(cfg.local_stt, LocalStt::First);
+        assert_eq!(cfg.local_stt.wanted(), cfg!(target_os = "macos"));
+        assert!(!LocalStt::Off.wanted());
+    }
+
+    #[test]
+    fn speech_to_text_on_this_mac_needs_no_key() {
+        let mut cfg = Config::default();
+        cfg.active_mut().llm.enabled = false;
+        assert!(cfg.stt().api_key.is_empty());
+        if ["STFU_STT_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY"].iter().any(|k| std::env::var(k).is_ok()) {
+            return; // a key in the environment satisfies the check on its own
+        }
+        assert_eq!(cfg.needs_setup(), !cfg!(target_os = "macos"));
+        cfg.local_stt = LocalStt::Backup;
+        assert!(cfg.needs_setup(), "a backup only runs once the server has failed, so the server needs its key");
     }
 
     #[test]

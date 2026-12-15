@@ -12,7 +12,7 @@ hold hotkey -> record mic -> release -> speech-to-text -> LLM cleanup -> Cmd/Ctr
 
 - Rust core (Tauri 2): global hotkey via a native CGEventTap on macOS and `rdev` on Windows, audio via `cpal`, paste via clipboard + `enigo`.
 - Tiny TypeScript webview for the waveform pill. No settings UI yet: edit `config.json`.
-- Speech-to-text: any OpenAI-compatible `/audio/transcriptions` endpoint. Default is Groq `whisper-large-v3-turbo` (fast, cheap).
+- Speech-to-text: on macOS a model built into stfu transcribes every take on the machine, with no key and no rate limit (see [Speech to text on this Mac](#speech-to-text-on-this-mac)). The profile's provider, any OpenAI-compatible `/audio/transcriptions` endpoint (Groq `whisper-large-v3-turbo` by default), is the backup, and the only option on Windows and Linux.
 - Cleanup: any OpenAI-compatible `/chat/completions` endpoint. Default is Groq `qwen/qwen3.8-27b` on the free tier, so one Groq key covers both roles. OpenCode Zen, OpenAI and local Ollama are presets too.
 
 ## Install (one command)
@@ -74,6 +74,31 @@ The default is **English**. Switch from the tray menu's **Language** submenu (in
 The chosen language does two things. It is passed to the transcriber as a hint, and it loads that language's own clean-up rules into the system prompt: which words are fillers, how days and months are capitalised, and a worked example in that language. Dutch, for instance, lower-cases `maandag`, capitalises both letters of `IJmuiden`, and keeps English loanwords like "de build" and "deployen" untranslated.
 
 Selecting a language never causes translation. With Dutch selected, an English sentence still comes out in English. That is deliberate: telling a model to "write the output in Dutch" makes it translate the occasional English dictation, which was measured and rejected.
+
+## Speech to text on this Mac
+
+On macOS every take is transcribed on the machine by default, by a model built into stfu: no server, no key, no rate limit, and it works offline. Cloud speech-to-text has limits that dictation runs into: Groq's free tier stops after 100 takes a day, and a busy day of dictation is 180. The profile's speech-to-text stays set up as the backup, so a take is only lost when both fail. Choose in Settings > Speech to text > **Transcribe on this Mac**:
+
+| Setting | Tried first | Then |
+|---|---|---|
+| Every take (default) | this Mac | the profile's provider, while the model downloads, for a language it does not know, or if it fails |
+| Only when the provider below fails | the profile's provider | this Mac, on a rate limit, no network or any other error |
+| Never | the profile's provider | nothing |
+
+The model is Cohere Transcribe 2.0 nano, 528 MB. stfu downloads it by itself the first time it starts, checks it against its SHA-256 and keeps it in `~/Library/Application Support/stfu/models/`; until then takes go to the profile's provider. It loads in about 25 ms when the hotkey goes down and is freed after 10 minutes without a take. Its weights are memory-mapped, so while it is loaded it holds about 20 MB the system cannot take back, and about 130 MB after a one-minute take. History marks takes transcribed on the Mac, and takes where the backup stepped in, with a badge; the details say why the first one failed. Stored as `local_stt: "first" | "backup" | "off"` in the config file.
+
+**Why this model.** Measured on 100 real dictations (23 minutes, 1.5 to 64 s each), against what Groq's `whisper-large-v3-turbo` heard for the same takes, on an M5 Pro's CPU. "Differs" counts words that differ after ignoring case, punctuation and ums, so it is not an error rate: Groq makes mistakes too, and a model that leaves out "I mean" or a repeated word is counted against.
+
+| Model | Download | Differs from Groq | Median take | Slowest 5% |
+|---|---|---|---|---|
+| **Cohere Transcribe 2.0 nano**, clean style | 528 MB | **3.7%** | 0.21 s | 0.86 s |
+| Parakeet TDT 0.6B v2 | 730 MB | 4.0% | 0.20 s | 0.85 s |
+| Parakeet TDT 0.6B v3 | 740 MB | 4.6% | 0.23 s | 0.99 s |
+| Parakeet TDT-CTC 110M (the meeting model) | 135 MB | 5.1% | 0.06 s | 0.24 s |
+| Moonshine streaming small | 199 MB | 8.6% | | |
+| Granite Speech 5.0 470M | 506 MB | 11.7% | | |
+
+The clean style matters most when clean-up is off or fails and the transcript is pasted as it is: it leaves out ums, repetitions and false starts. There were none in its 100 transcripts, against 83 from Parakeet 0.6B v2 and 9 from Groq. The 8-bit files were both more accurate and faster than the 5-bit ones. It runs on the CPU with the performance cores plus two threads: on the M5 Pro 8 threads beat 6, 10 were no better, 12 or more were slower. It knows 14 languages: English, Dutch, French, German, Italian, Spanish, Portuguese, Greek, Polish, Chinese, Japanese, Korean, Vietnamese and Arabic, and detects which one when the profile is set to auto-detect. A Dutch sentence came out word for word. Takes in any other language go to the profile's provider. It takes no vocabulary hint, so the dictionary's words reach it only through the replacements and the clean-up model.
 
 ## Profiles: cloud for speed, local for privacy
 
@@ -256,10 +281,11 @@ macOS 13 or newer. Choose **Start meeting transcript** in the menu bar when a ca
 ## Behaviour details
 
 - Taps shorter than 300 ms are ignored.
-- Holding the hotkey without speaking pastes nothing. Whisper answers silence with a stock phrase, almost always "Thank you.", so a transcript that is only such a phrase is dropped when the audio has no voice in it (too quiet, or none of a voice's steady pitch). Any other transcript is never touched.
+- Holding the hotkey without speaking pastes nothing. Whisper answers silence with a stock phrase, almost always "Thank you.", and the model on this Mac answers a tap with "Yeah.", "Mm-hmm." or "Okay.", so a transcript that is only such a phrase is dropped when the audio has no voice in it (too quiet, or none of a voice's steady pitch). Any other transcript is never touched. Digital silence, from a muted microphone, is never sent to the model on this Mac at all.
 - The clipboard is restored to its previous text ~250 ms after pasting, unless no text field has focus: then the dictation stays on the clipboard so it is not lost, and the pill says "Copied to clipboard". Settings > "Leave the dictation on the clipboard" also offers Always and Never. macOS only; the check uses Accessibility. Chrome and Electron apps (Slack, VS Code, Teams, ...) do not report their focused element, so there the old clipboard comes back as before.
 - The last dictation is always one click away: **Copy last dictation** in the menu bar, or the Last dictation card at the top of Settings.
 - If the LLM call fails or times out, the raw transcript is pasted so you never lose a dictation.
+- If speech-to-text fails (a rate limit, no network), the other engine transcribes the take: the profile's provider when the model on this Mac fails, and the model on this Mac when the provider fails (see [Speech to text on this Mac](#speech-to-text-on-this-mac)).
 - Errors show in the pill for 2.5 s and in the log (`RUST_LOG=info`).
 
 ## If it is not working
@@ -273,7 +299,7 @@ Beyond that:
 | Hotkey does nothing, no pill appears | Input Monitoring missing, or another dictation app (Wispr Flow, macOS dictation on Fn) is grabbing the same key |
 | Pill appears but the wave is flat | Microphone missing or the wrong input device is selected in the OS |
 | Text is transcribed but nothing is pasted | Accessibility missing, or the target app refuses synthetic paste |
-| "no speech-to-text API key" | No key saved yet; add one in Settings and press Test |
+| "no speech-to-text API key" | No key saved yet, and the model on this Mac is not downloaded yet or is off; add a key in Settings and press Test, or wait for the download |
 
 The log is at `~/Library/Application Support/stfu/stfu.log` on macOS and `%APPDATA%\stfu\stfu.log` on Windows. It records each permission's state at startup.
 

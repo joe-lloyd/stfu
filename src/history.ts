@@ -12,7 +12,10 @@ interface Rec {
   outcome?: string;
   error?: string;
   audio?: { file?: string; held_ms?: number; duration_ms?: number; bytes?: number };
-  stt?: { base_url?: string; api?: string; model?: string; duration_ms?: number; text?: string; response?: unknown; error?: string };
+  stt?: {
+    base_url?: string; api?: string; model?: string; duration_ms?: number; text?: string; response?: unknown; error?: string;
+    fell_back?: string;
+  };
   llm?: {
     enabled?: boolean; base_url?: string; model?: string; wire?: string; style?: string; duration_ms?: number;
     prompt?: string; reply?: string; cleaned?: string; error?: string; fell_back?: boolean;
@@ -124,6 +127,12 @@ function card(r: Rec): HTMLElement {
   if (r.target_app?.name) meta.append(el("span", "", `→ ${r.target_app.name}`));
   if (r.output?.on_clipboard) meta.append(el("span", "badge", "on clipboard"));
   if (r.llm?.style === "stfu") meta.append(el("span", "badge stfu", "STFU"));
+  if (r.stt?.api === "local") meta.append(el("span", "badge", "on this Mac"));
+  if (r.stt?.fell_back) {
+    const b = el("span", "badge warn", "backup transcriber");
+    b.title = `The first speech-to-text failed, so the other one took over: ${r.stt.fell_back}`;
+    meta.append(b);
+  }
   if (r.profile) meta.append(el("span", "", r.profile));
   const timing = [
     r.audio?.duration_ms !== undefined ? `${secs(r.audio.duration_ms)} audio` : "",
@@ -170,8 +179,9 @@ function card(r: Rec): HTMLElement {
       "2 · Speech to text",
       [
         ["model", [r.stt?.model, r.stt?.api].filter(Boolean).join(" · ")],
-        ["server", r.stt?.base_url],
+        ["server", r.stt?.api === "local" ? "this Mac" : r.stt?.base_url],
         ["took", secs(r.stt?.duration_ms)],
+        ["first try failed", r.stt?.fell_back],
         ["error", r.stt?.error],
       ],
       r.stt?.text,

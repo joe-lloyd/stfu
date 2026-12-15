@@ -12,6 +12,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 use crate::audio::{self, TARGET_RATE};
+use crate::models::ModelFile;
 use crate::syscap;
 
 const RATE: usize = TARGET_RATE as usize;
@@ -25,14 +26,6 @@ const SILENCE_RMS: f32 = 0.001;
 
 /// The speech model: NVIDIA Parakeet TDT-CTC 110M, English, in transcribe.cpp's GGUF format.
 /// Measured on an Intel i9 MacBook Pro, CPU only: 11-14x faster than real time.
-pub struct ModelFile {
-    pub name: &'static str,
-    file: &'static str,
-    url: &'static str,
-    sha256: &'static str,
-    pub bytes: u64,
-}
-
 pub const MODEL: ModelFile = ModelFile {
     name: "Parakeet 110M (English)",
     file: "parakeet-tdt_ctc-110m-Q8_0.gguf",
@@ -42,16 +35,12 @@ pub const MODEL: ModelFile = ModelFile {
     bytes: 135_373_280,
 };
 
-fn models_dir() -> Result<PathBuf> {
-    Ok(crate::config::Config::path()?.with_file_name("models"))
-}
-
 pub fn model_path() -> Result<PathBuf> {
-    Ok(models_dir()?.join(MODEL.file))
+    MODEL.path()
 }
 
 pub fn model_ready() -> bool {
-    model_path().map(|p| p.exists()).unwrap_or(false)
+    MODEL.ready()
 }
 
 /// Where transcripts go, one text file per meeting.
@@ -71,106 +60,19 @@ pub fn last_transcript() -> Option<PathBuf> {
     files.pop()
 }
 
-static DOWNLOADING: AtomicBool = AtomicBool::new(false);
-
 pub fn downloading() -> bool {
-    DOWNLOADING.load(Ordering::SeqCst)
+    MODEL.downloading()
 }
 
-/// Downloads the model next to the config, checks it against its SHA-256, and only then moves
-/// it into place, so a cut-off or corrupted download is never loaded.
-pub async fn download_model(mut progress: impl FnMut(u64, u64)) -> Result<()> {
-    if DOWNLOADING.swap(true, Ordering::SeqCst) {
-        bail!("the model is already downloading");
-    }
-    // Cleared however the download ends, including when its future is dropped.
-    struct Done;
-    impl Drop for Done {
-        fn drop(&mut self) {
-            DOWNLOADING.store(false, Ordering::SeqCst);
-        }
-    }
-    let _done = Done;
-    download(&mut progress).await
-}
-
-async fn download(progress: &mut impl FnMut(u64, u64)) -> Result<()> {
-    let dir = models_dir()?;
-    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-    let part = dir.join(format!("{}.part", MODEL.file));
-    // No overall timeout, since a slow line may need minutes, but a stalled one fails.
-    let client = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(15))
-        .read_timeout(Duration::from_secs(30))
-        .build()?;
-    let mut resp = client
-        .get(MODEL.url)
-        .send()
-        .await
-        .context("downloading the speech model")?
-        .error_for_status()
-        .context("downloading the speech model")?;
-    let total = resp.content_length().unwrap_or(MODEL.bytes);
-    let mut file = std::fs::File::create(&part).with_context(|| format!("creating {}", part.display()))?;
-    let mut sha = Sha256::new();
-    let mut done = 0u64;
-    while let Some(bytes) = resp.chunk().await.context("downloading the speech model")? {
-        file.write_all(&bytes).with_context(|| format!("writing {}", part.display()))?;
-        sha.update(&bytes);
-        done += bytes.len() as u64;
-        progress(done, total);
-    }
-    file.sync_all()?;
-    drop(file);
-    let got = sha.finish();
-    if got != MODEL.sha256 {
-        let _ = std::fs::remove_file(&part);
-        bail!("the download was corrupted (checksum {got}); try again");
-    }
-    std::fs::rename(&part, model_path()?).context("moving the model into place")?;
-    log::info!("speech model downloaded and verified: {}", MODEL.file);
-    Ok(())
+pub async fn download_model(progress: impl FnMut(u64, u64)) -> Result<()> {
+    MODEL.download(progress).await
 }
 
 pub fn delete_model() -> Result<()> {
     if running() {
         bail!("stop the meeting transcript first");
     }
-    let path = model_path()?;
-    match std::fs::remove_file(&path) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e).with_context(|| format!("deleting {}", path.display())),
-        _ => Ok(()),
-    }
-}
-
-/// SHA-256 from CommonCrypto, which ships with macOS.
-#[repr(C)]
-struct Sha256([u32; 26]); // CC_SHA256_CTX
-
-extern "C" {
-    fn CC_SHA256_Init(ctx: *mut Sha256) -> i32;
-    fn CC_SHA256_Update(ctx: *mut Sha256, data: *const u8, len: u32) -> i32;
-    fn CC_SHA256_Final(md: *mut u8, ctx: *mut Sha256) -> i32;
-}
-
-impl Sha256 {
-    fn new() -> Self {
-        let mut ctx = Sha256([0; 26]);
-        unsafe { CC_SHA256_Init(&mut ctx) };
-        ctx
-    }
-
-    fn update(&mut self, data: &[u8]) {
-        for part in data.chunks(u32::MAX as usize) {
-            unsafe { CC_SHA256_Update(self, part.as_ptr(), part.len() as u32) };
-        }
-    }
-
-    fn finish(mut self) -> String {
-        let mut md = [0u8; 32];
-        unsafe { CC_SHA256_Final(md.as_mut_ptr(), &mut self) };
-        md.iter().map(|b| format!("{b:02x}")).collect()
-    }
+    MODEL.delete()
 }
 
 enum Ctl {
@@ -501,7 +403,7 @@ mod tests {
         }))
         .unwrap();
         assert!(model_ready());
-        let mut sha = Sha256::new();
+        let mut sha = crate::models::Sha256::new();
         sha.update(&std::fs::read(model_path().unwrap()).unwrap());
         assert_eq!(sha.finish(), MODEL.sha256);
     }
@@ -548,12 +450,5 @@ mod tests {
         assert!(!running());
         println!("{}", std::fs::read_to_string(&path).unwrap());
         std::fs::remove_file(&path).unwrap();
-    }
-
-    #[test]
-    fn sha256_matches_a_known_digest() {
-        let mut sha = Sha256::new();
-        sha.update(b"abc");
-        assert_eq!(sha.finish(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
 }
