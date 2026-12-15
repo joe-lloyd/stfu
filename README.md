@@ -109,6 +109,13 @@ ollama pull llama3.2:3b
 
 Cleaning up dictation is an easy task, so a small model is the right call: `llama3.2:3b`, `qwen3.5:4b`, `gemma3:4b` and `phi4-mini` all handle it and keep the round trip short. Settings lists whatever you have pulled automatically and says whether Ollama is actually running.
 
+**Warm-up.** Ollama unloads a model after five idle minutes. Loading `llama3.2:3b` again took 7 to 18 s on a busy RTX 3090, so the first take after a break waited that long, against under 2 s for the rest. When the clean-up model runs on this machine, stfu loads it the moment you press the hotkey, with the instructions every take is sent, so it loads while you speak. Settings › Clean-up model › **Load the model ahead of time** has two more choices:
+
+- **Keep it loaded all the time** asks Ollama every four minutes to keep the model ten more, so even a short take after lunch is fast. It costs the model's memory for as long as stfu runs: about 4 GB of GPU memory for `llama3.2:3b`. Within ten minutes of quitting stfu or switching profile, Ollama unloads it.
+- **Off** loads the model only once a take reaches it.
+
+Cloud models are never warmed. Speech to text needs none of this: whisper.cpp's server loads its model once, at startup, and keeps it. Stored as `warm` (`press`, `always` or `off`) in the config file.
+
 ### OpenCode as the clean-up provider
 
 Pick "OpenCode" in Settings and press **Connect OpenCode**. If you have run `opencode auth login` and signed in to OpenCode Zen, the key is imported from the CLI's `auth.json`; otherwise the Zen page opens for you to paste one. The model dropdown is then filled live from Zen's model list, Free models first. Every Zen model is routed to its native endpoint automatically (chat completions, Responses, Anthropic Messages or Gemini), so Claude, GPT, Gemini, DeepSeek, Kimi, GLM and the rest all work through the one account. Zen has no speech-to-text, so section 1 still needs a Groq or OpenAI key. Set `llm.wire` in the config to force a wire format for a custom endpoint.

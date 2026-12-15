@@ -33,9 +33,10 @@ pub fn save_config(
     mut cfg: Config,
 ) -> Result<(), String> {
     // The hotkey is owned by `set_hotkey`, which applies it live, the dictionary by
-    // `set_dictionary`, STFU mode by `set_stfu` and warming by `set_warm_mode`; a save from a window that loaded the config
-    // earlier must not put old values back. Read and written under one lock, so a tray change
-    // in between is not lost. The menus are updated after the lock is released.
+    // `set_dictionary`, STFU mode by `set_stfu` and warming by `set_warm_mode`; a save from a
+    // window that loaded the config earlier must not put old values back. Read and written under
+    // one lock, so a tray change in between is not lost. The menus are updated after the lock is
+    // released.
     {
         let mut live = state.write().unwrap();
         cfg.hotkey = live.hotkey.clone();
