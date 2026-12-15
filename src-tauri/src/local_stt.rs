@@ -262,8 +262,9 @@ struct Progress {
     total: u64,
 }
 
-/// Fetches the model in the background if speech to text should run here and it is missing. Settings hears `local-stt-progress` about four times a second and
-/// `local-stt-changed` when it ends. Cheap to call on every take.
+/// Fetches the model in the background if speech to text should run here and it is missing.
+/// Settings hears `local-stt-progress` about four times a second and `local-stt-changed` when it
+/// ends. Cheap to call on every take.
 pub fn ensure_model(app: &AppHandle, cfg: &Config) {
     if !cfg.local_stt.wanted() || ready() {
         return;

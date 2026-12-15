@@ -1,5 +1,5 @@
 use crate::config::{Config, LocalStt};
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use serde::Deserialize;
 use std::time::Duration;
 
@@ -76,7 +76,12 @@ pub fn plan(mode: LocalStt, local_ready: bool, server_usable: bool) -> Vec<Engin
 pub async fn transcribe_take(client: &reqwest::Client, cfg: &Config, wav: Vec<u8>) -> Result<Heard> {
     let order = plan(cfg.local_stt, local_ready(), cfg.stt_key().is_some());
     if order.is_empty() {
-        // Nothing can transcribe; the server's own error says what is missing.
+        // Nothing can transcribe. With no key, a model still on its way is the reason to give: a
+        // first launch needs no key, so its first takes may beat the download.
+        if cfg.local_stt.wanted() {
+            bail!("the speech model is not downloaded yet (Settings shows its progress), and there is no speech-to-text key to use a server meanwhile");
+        }
+        // Otherwise the server's own error says what is missing.
         return transcribe_full(client, cfg, wav)
             .await
             .map(|(text, response)| Heard { text, response, engine: Engine::Server, fell_back: None });

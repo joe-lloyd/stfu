@@ -212,8 +212,17 @@ async function downloadLocalStt() {
 
 async function deleteLocalStt() {
   try {
+    // While any option but Never wants the model, the next take would download it again.
+    const wasOn = $<HTMLSelectElement>("local-stt-mode").value !== "off";
+    if (wasOn) {
+      await invoke("set_local_stt", { mode: "off" });
+      cfg.local_stt = "off";
+    }
     await invoke("local_stt_delete");
-    setStatus("local-stt-status", "Deleted.");
+    setStatus(
+      "local-stt-status",
+      wasOn ? "Deleted, and set to Never. Pick another option to download it again." : "Deleted.",
+    );
   } catch (err) {
     setStatus("local-stt-status", String(err), "err");
   }
