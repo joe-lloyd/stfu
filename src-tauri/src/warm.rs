@@ -142,7 +142,7 @@ mod tests {
                 let mut stream = stream.unwrap();
                 let (path, body) = read_request(&mut stream);
                 let reply = json!({"choices": [{"message": {"content":
-                    "{\"original\": \"x\", \"cleaned\": \"Please send the quarterly report to finance today.\"}"}}]})
+                    "{\"cleaned\": \"Please send the quarterly report to finance today.\"}"}}]})
                 .to_string();
                 let head = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", reply.len());
                 stream.write_all(head.as_bytes()).unwrap();

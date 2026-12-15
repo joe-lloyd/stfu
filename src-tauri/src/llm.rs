@@ -17,19 +17,20 @@ Cleaning rules:
 - Preserve technical terms, code identifiers, URLs and commands exactly.
 - Spoken formatting commands like "new paragraph" or "new line" become actual breaks.
 
-Output format: a single JSON object and nothing else, with exactly two string fields:
-{"original": <the transcript verbatim>, "cleaned": <the cleaned transcript>}
+Output format: a single JSON object and nothing else, with exactly one string field:
+{"cleaned": <the cleaned transcript>}
+Do not repeat the transcript.
 No preamble, no explanations, no markdown fences.
 
 Examples
 Transcript: """um were you able to use my like build servers that I have locally here"""
-{"original": "um were you able to use my like build servers that I have locally here", "cleaned": "Were you able to use my build servers that I have locally here?"}
+{"cleaned": "Were you able to use my build servers that I have locally here?"}
 
 Transcript: """so uh can you please paste this in the chat and and let me know"""
-{"original": "so uh can you please paste this in the chat and and let me know", "cleaned": "Can you please paste this in the chat and let me know?"}
+{"cleaned": "Can you please paste this in the chat and let me know?"}
 
 Transcript: """we need three things a login page uh a settings page and and a logout button"""
-{"original": "we need three things a login page uh a settings page and and a logout button", "cleaned": "We need three things:\n- a login page\n- a settings page\n- a logout button"}"#;
+{"cleaned": "We need three things:\n- a login page\n- a settings page\n- a logout button"}"#;
 
 /// STFU mode: the same contract, but the speaker rambled and wants only the point. Every point
 /// stays; every wasted word goes. Questions and requests in the ramble are kept, never answered.
@@ -66,7 +67,7 @@ Transcript: """hey so I was wondering um and this might be a dumb question but l
 
 /// Appended after the language and dictionary sections in STFU mode: their examples show plain
 /// clean-up, which must not undo the condensing.
-const STFU_REMINDER: &str = "\n\nReminder: condense as described at the top, and reply with only {\"cleaned\": ...}. The language and dictionary notes above only set spelling and conventions; their examples show plain clean-up and an \"original\" field, which this mode leaves out.";
+const STFU_REMINDER: &str = "\n\nReminder: condense as described at the top, and reply with only {\"cleaned\": ...}. The language and dictionary notes above only set spelling and conventions; their examples show plain clean-up.";
 
 /// Takes shorter than this are not condensed: there is nothing to cut, and a short question is
 /// exactly what a model is most tempted to answer, which plain clean-up's stricter guard catches.
@@ -106,8 +107,6 @@ struct Message {
 
 #[derive(Deserialize)]
 struct Cleaned {
-    #[allow(dead_code)]
-    original: Option<String>,
     cleaned: String,
 }
 
@@ -161,7 +160,7 @@ pub struct Trace {
 }
 
 /// Cleans a transcript through the configured model. The model must answer with
-/// `{"original": ..., "cleaned": ...}`; JSON mode is requested where the wire format has one, and
+/// `{"cleaned": ...}`; JSON mode is requested where the wire format has one, and
 /// dropped automatically for providers that reject it.
 pub async fn cleanup(client: &reqwest::Client, cfg: &Config, transcript: &str) -> Result<String> {
     cleanup_traced(client, cfg, transcript, Style::Clean, &mut Trace::default()).await
