@@ -479,7 +479,8 @@ impl Config {
     /// key while it runs on this machine first, even before its model has downloaded: the model
     /// is fetched by itself, and the clean-up key is the one worth asking for.
     pub fn needs_setup(&self) -> bool {
-        let stt = self.stt_key().is_some() || (self.local_stt == LocalStt::First && crate::local_stt::cpu_supported());
+        let here = self.local_stt == LocalStt::First && crate::local_stt::cpu_supported();
+        let stt = self.stt_key().is_some() || here;
         !stt || (self.llm().enabled && self.llm_key().is_none())
     }
 

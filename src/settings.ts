@@ -166,9 +166,10 @@ async function saveWarm() {
   }
 }
 
-/** Speech to text on this machine: the mode, and whether its model is here yet. */
+/** False on a processor the built-in model cannot run on: then only the provider transcribes. */
 let localSttSupported = true;
 
+/** Speech to text on this machine: the mode, and whether its model is here yet. */
 async function showLocalStt() {
   const s = await invoke<LocalSttStatus>("local_stt_status");
   localSttSupported = s.supported;
