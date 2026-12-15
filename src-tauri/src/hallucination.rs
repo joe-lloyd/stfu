@@ -9,9 +9,21 @@
 //! of the 2,197 real dictations would have been, because none is one of these phrases. Loudness
 //! alone cannot be used: real quiet words ("Wait.", "Thread.") are quieter than some silent
 //! takes. Whisper's own `no_speech_prob` is no help either: Groq reports 0 for these takes.
+//!
+//! The model inside stfu (local_stt.rs) has answers of its own for a tap with nothing said:
+//! "Yeah.", "Mm-hmm.", "Okay.", "Thank you." Run over the 16 takes in the history that Whisper
+//! heard as nothing, it wrote one of these for 10.
 
-/// Transcripts Whisper writes for silence, compared after `normalise`.
+/// Transcripts written for silence, compared after `normalise`.
 const PHRASES: &[&str] = &[
+    // Cohere Transcribe (see local_stt.rs).
+    "yeah",
+    "mm hmm",
+    "mhm",
+    "okay",
+    "ok",
+    "thank you baby",
+    // Whisper.
     "thank you",
     "thank you very much",
     "thank you so much",
@@ -201,7 +213,7 @@ mod tests {
             assert!(is_stock_phrase(t), "{t}");
         }
         for t in ["Thank you for the review.", "I thank you.", "Yes.", "Wait.", "Can you?", "",
-                  "Please open Amara.org and review the subtitles."] {
+                  "Please open Amara.org and review the subtitles.", "Yeah, ship it.", "Okay, go."] {
             assert!(!is_stock_phrase(t), "{t}");
         }
     }
@@ -240,6 +252,35 @@ mod tests {
         let mut s = noise(40 * RATE, 0.002);
         s.extend(vowel(0.5, 0.05));
         assert!(!heard_nothing("Thank you.", &wav(&s)));
+    }
+
+    #[test]
+    fn a_spoken_yeah_is_kept_and_a_silent_one_dropped() {
+        let mut s = noise(RATE / 4, 0.003);
+        s.extend(vowel(0.4, 0.05));
+        assert!(!heard_nothing("Yeah.", &wav(&s)));
+        assert!(heard_nothing("Mm-hmm.", &wav(&noise(RATE / 2, 0.004))));
+    }
+
+    /// Prints the verdict for each `wav path \t transcript` line of STFU_HALLUCINATION_TAKES, to
+    /// measure the phrase list against real takes: `cargo test -- --ignored --nocapture verdicts`.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore]
+    fn verdicts_on_real_takes() {
+        let list = std::fs::read_to_string(std::env::var("STFU_HALLUCINATION_TAKES").expect("set STFU_HALLUCINATION_TAKES")).unwrap();
+        let (mut dropped, mut kept) = (0, 0);
+        for line in list.lines() {
+            let (path, transcript) = line.split_once('\t').unwrap();
+            let bytes = std::fs::read(path).unwrap();
+            let file = if path.ends_with(".flac") { crate::flac::decode_to_wav(&bytes).unwrap() } else { bytes };
+            // Re-written the way the recorder writes takes, whatever header the file had.
+            let samples = crate::local_stt::wav_to_pcm(&file).unwrap();
+            let gone = heard_nothing(transcript, &wav(&samples));
+            if gone { dropped += 1 } else { kept += 1 }
+            println!("{} {transcript:?}", if gone { "DROP" } else { "keep" });
+        }
+        println!("{dropped} dropped, {kept} kept");
     }
 
     #[test]

@@ -33,9 +33,10 @@ pub fn save_config(
     mut cfg: Config,
 ) -> Result<(), String> {
     // The hotkey is owned by `set_hotkey`, which applies it live, the dictionary by
-    // `set_dictionary`, STFU mode by `set_stfu`, warming by `set_warm_mode` and the call reminder
-    // by `meeting_set_remind`; a save from a window that loaded the config earlier must not put
-    // old values back. Read and written under one lock, so a tray change in between is not lost.
+    // `set_dictionary`, STFU mode by `set_stfu`, warming by `set_warm_mode`, speech to text on
+    // this machine by `set_local_stt` and the call reminder by `meeting_set_remind`; a save from
+    // a window that loaded the config earlier must not put old values back. Read and written
+    // under one lock, so a tray change in between is not lost.
     // The menus are updated after the lock is released.
     {
         let mut live = state.write().unwrap();
@@ -44,6 +45,7 @@ pub fn save_config(
         cfg.dictionary = live.dictionary.clone();
         cfg.stfu = live.stfu.clone();
         cfg.warm = live.warm;
+        cfg.local_stt = live.local_stt;
         cfg.meeting.remind = live.meeting.remind;
         cfg.save().map_err(|e| format!("{e:#}"))?;
         *live = cfg.clone();
@@ -625,6 +627,87 @@ pub fn set_warm_mode(state: State<'_, SharedConfig>, mode: crate::config::WarmMo
     log::info!("warm mode: {mode:?}");
     crate::warm::nudge();
     Ok(())
+}
+
+/// What Settings shows about speech to text on this machine. `supported` is false off macOS.
+#[derive(serde::Serialize, Default)]
+pub struct LocalSttStatus {
+    supported: bool,
+    mode: crate::config::LocalStt,
+    model_name: String,
+    model_mb: u64,
+    ready: bool,
+    downloading: bool,
+}
+
+#[tauri::command]
+pub fn local_stt_status(state: State<'_, SharedConfig>) -> LocalSttStatus {
+    let mode = state.read().unwrap().local_stt;
+    #[cfg(target_os = "macos")]
+    {
+        use crate::local_stt::MODEL;
+        LocalSttStatus {
+            supported: true,
+            mode,
+            model_name: MODEL.name.into(),
+            model_mb: MODEL.bytes / 1_000_000,
+            ready: MODEL.ready(),
+            downloading: MODEL.downloading(),
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    LocalSttStatus { mode, ..Default::default() }
+}
+
+/// Saves how speech to text on this machine shares the work with the profile's, and applies it:
+/// the model is fetched if it is now wanted and missing, and freed if it is no longer wanted.
+/// Off the main thread: freeing the model waits for a take that is being transcribed.
+#[tauri::command(async)]
+pub fn set_local_stt(
+    app: tauri::AppHandle,
+    state: State<'_, SharedConfig>,
+    mode: crate::config::LocalStt,
+) -> Result<(), String> {
+    let cfg = {
+        let mut live = state.write().unwrap();
+        let mut cfg = live.clone();
+        cfg.local_stt = mode;
+        // Only a saved mode takes effect, so a failed save leaves takes as they were.
+        cfg.save().map_err(|e| format!("{e:#}"))?;
+        *live = cfg.clone();
+        cfg
+    };
+    log::info!("speech to text on this machine: {mode:?}");
+    #[cfg(target_os = "macos")]
+    if mode.wanted() {
+        crate::local_stt::ensure_model(&app, &cfg);
+    } else {
+        crate::local_stt::unload();
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, cfg);
+    Ok(())
+}
+
+/// Downloads and verifies the local speech model now, reporting `local-stt-progress`.
+#[tauri::command]
+pub async fn local_stt_download(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    return crate::local_stt::download(&app).await.map_err(|e| format!("{e:#}"));
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Err("speech to text on this machine is macOS only for now".into())
+    }
+}
+
+/// Off the main thread, like `set_local_stt`: the model is freed first.
+#[tauri::command(async)]
+pub fn local_stt_delete() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    return crate::local_stt::delete().map_err(|e| format!("{e:#}"));
+    #[cfg(not(target_os = "macos"))]
+    Err("speech to text on this machine is macOS only for now".into())
 }
 
 /// A button on the call prompt: "start", "stop", or anything else to close it.

@@ -20,6 +20,17 @@ interface Config {
   dictionary?: DictEntry[];
   stfu?: StfuConfig;
   warm?: WarmMode;
+  local_stt?: LocalSttMode;
+}
+const LOCAL_STT_MODES = ["first", "backup", "off"] as const;
+type LocalSttMode = (typeof LOCAL_STT_MODES)[number];
+interface LocalSttStatus {
+  supported: boolean;
+  mode: LocalSttMode;
+  model_name: string;
+  model_mb: number;
+  ready: boolean;
+  downloading: boolean;
 }
 interface StfuConfig { on: boolean; key: string }
 type ClipboardMode = "when_no_text_field" | "always" | "never";
@@ -154,6 +165,70 @@ async function saveWarm() {
   }
 }
 
+/** Speech to text on this Mac: the mode, and whether its model is here yet. */
+let localSttSupported = false;
+
+async function showLocalStt() {
+  const s = await invoke<LocalSttStatus>("local_stt_status");
+  localSttSupported = s.supported;
+  $("local-stt").hidden = !s.supported;
+  if (!s.supported) return;
+  $<HTMLSelectElement>("local-stt-mode").value = s.mode;
+  $("local-stt-model").textContent = s.ready
+    ? `${s.model_name} is downloaded. Audio transcribed here stays on this Mac; a cloud clean-up model still gets the text.`
+    : s.downloading
+      ? `Downloading ${s.model_name}…`
+      : `${s.model_name}, ${s.model_mb} MB. Downloaded once, then it works offline.`;
+  $("local-stt-download").hidden = s.ready || s.downloading;
+  $("local-stt-delete").hidden = !s.ready;
+  $("stt-provider-label").textContent =
+    s.mode === "first" ? "Backup provider: while the model downloads, or if it fails" : "Provider";
+}
+
+async function saveLocalStt() {
+  const mode = LOCAL_STT_MODES.find((m) => m === $<HTMLSelectElement>("local-stt-mode").value);
+  if (!mode) return;
+  try {
+    await invoke("set_local_stt", { mode });
+    cfg.local_stt = mode;
+    setStatus("local-stt-status", "Saved.", "ok");
+  } catch (err) {
+    setStatus("local-stt-status", String(err), "err");
+  }
+  await showLocalStt();
+}
+
+async function downloadLocalStt() {
+  $<HTMLButtonElement>("local-stt-download").hidden = true;
+  setStatus("local-stt-status", "Downloading…");
+  try {
+    await invoke("local_stt_download");
+    setStatus("local-stt-status", "Downloaded and verified.", "ok");
+  } catch (err) {
+    setStatus("local-stt-status", String(err), "err");
+  }
+  await showLocalStt();
+}
+
+async function deleteLocalStt() {
+  try {
+    // While any option but Never wants the model, the next take would download it again.
+    const wasOn = $<HTMLSelectElement>("local-stt-mode").value !== "off";
+    if (wasOn) {
+      await invoke("set_local_stt", { mode: "off" });
+      cfg.local_stt = "off";
+    }
+    await invoke("local_stt_delete");
+    setStatus(
+      "local-stt-status",
+      wasOn ? "Deleted, and set to Never. Pick another option to download it again." : "Deleted.",
+    );
+  } catch (err) {
+    setStatus("local-stt-status", String(err), "err");
+  }
+  await showLocalStt();
+}
+
 async function loadZenModels() {
   const key = $<HTMLInputElement>("llm-key").value.trim();
   const select = $<HTMLSelectElement>("llm-model-select");
@@ -238,6 +313,8 @@ function collect(): Config {
     stfu: cfg.stfu,
     // Owned by the warm-up dropdown, which saves it on its own.
     warm: cfg.warm,
+    // Owned by the "Transcribe on this Mac" dropdown, which saves it on its own.
+    local_stt: cfg.local_stt,
   };
 }
 
@@ -351,6 +428,7 @@ async function load() {
   applyDictionary(cfg.dictionary);
   $<HTMLSelectElement>("clipboard-mode").value = cfg.clipboard ?? "when_no_text_field";
   $<HTMLSelectElement>("warm-mode").value = cfg.warm ?? "press";
+  await showLocalStt();
   showLast(await invoke<LastDictation | null>("last_dictation"));
   $("app-version").textContent = `version ${await invoke<string>("app_version")}`;
 
@@ -362,7 +440,9 @@ async function load() {
   if (await invoke<boolean>("take_history_prompt")) showTab("history");
 
   const p = profileByName(editing);
-  if (!p.stt.api_key) setStatus("stt-status", "No key yet. Click “Get a key”, paste it here, then Test.");
+  // Transcribed on this Mac first, a take needs no speech-to-text key.
+  const localFirst = localSttSupported && (cfg.local_stt ?? "first") === "first";
+  if (!p.stt.api_key && !localFirst) setStatus("stt-status", "No key yet. Click “Get a key”, paste it here, then Test.");
   if (!p.llm.api_key && p.llm.enabled) setStatus("llm-status", "No key yet. Click “Get a key”, paste it here, then Test.");
 }
 
@@ -556,6 +636,17 @@ $("stfu-on").addEventListener("change", () => void saveStfu());
 $("stfu-key").addEventListener("change", () => void saveStfu());
 $("last-copy").addEventListener("click", () => void copyLast());
 $("warm-mode").addEventListener("change", () => void saveWarm());
+$("local-stt-mode").addEventListener("change", () => void saveLocalStt());
+$("local-stt-download").addEventListener("click", () => void downloadLocalStt());
+$("local-stt-delete").addEventListener("click", () => void deleteLocalStt());
+listen<{ done: number; total: number }>("local-stt-progress", (e) => {
+  const { done, total } = e.payload;
+  setStatus("local-stt-status", `Downloading… ${Math.round(done / 1e6)} of ${Math.round(total / 1e6)} MB`);
+});
+listen("local-stt-changed", () => {
+  setStatus("local-stt-status", "");
+  void showLocalStt();
+});
 $("llm-url").addEventListener("input", showWarm);
 $("clipboard-mode").addEventListener("change", async (e) => {
   const mode = (e.target as HTMLSelectElement).value as ClipboardMode;

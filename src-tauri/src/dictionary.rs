@@ -198,6 +198,12 @@ pub fn stt_prompt(entries: &[Entry]) -> Option<String> {
     (!prompt.is_empty()).then(|| format!("{prompt}."))
 }
 
+/// The words for a model that takes a vocabulary list rather than a prompt (see local_stt.rs),
+/// in the dictionary's order, which the model reads as priority.
+pub fn vocabulary(entries: &[Entry]) -> Vec<String> {
+    entries.iter().map(|e| squash(&e.word)).filter(|w| !w.is_empty()).collect()
+}
+
 fn words(s: &str) -> Vec<String> {
     s.split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())

@@ -80,6 +80,10 @@ pub struct Stt {
     pub response: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Set when the first speech-to-text engine failed and the other one transcribed the take:
+    /// why the first one failed (see `stt::transcribe_take`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fell_back: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

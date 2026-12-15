@@ -283,7 +283,21 @@
 
       <section>
         <h2>2. Speech to text <button class="link" id="stt-getkey">Get a key ↗</button></h2>
-        <label>Provider</label>
+        <div id="local-stt" hidden>
+          <label for="local-stt-mode">Transcribe on this Mac</label>
+          <select id="local-stt-mode">
+            <option value="first">Every take: no rate limits, works offline</option>
+            <option value="backup">Only when the provider below fails</option>
+            <option value="off">Never</option>
+          </select>
+          <div class="row" style="align-items:center">
+            <div class="hint" id="local-stt-model" style="flex:1"></div>
+            <button id="local-stt-download" hidden>Download</button>
+            <button id="local-stt-delete" hidden>Delete</button>
+          </div>
+          <div class="status" id="local-stt-status"></div>
+        </div>
+        <label id="stt-provider-label">Provider</label>
         <select id="stt-provider">
           <optgroup label="Cloud">
             <option value="groq">Groq · whisper-large-v3-turbo (fast, free tier)</option>

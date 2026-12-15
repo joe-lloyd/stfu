@@ -12,9 +12,13 @@ mod hotkey;
 mod inject;
 mod lang;
 mod llm;
+#[cfg(target_os = "macos")]
+mod local_stt;
 mod loudness;
 #[cfg(target_os = "macos")]
 mod meeting;
+#[cfg(target_os = "macos")]
+mod models;
 #[cfg(target_os = "macos")]
 mod permissions;
 mod stt;
@@ -554,6 +558,10 @@ pub fn run() {
             commands::meeting_status,
             commands::meeting_download_model,
             commands::meeting_delete_model,
+            commands::local_stt_status,
+            commands::set_local_stt,
+            commands::local_stt_download,
+            commands::local_stt_delete,
             commands::meeting_open_folder,
             commands::meeting_set_apps,
             commands::hotkey_choices,
@@ -832,6 +840,9 @@ pub fn run() {
             hotkey::spawn(keys, tx);
 
             warm::spawn_keeper(shared.clone());
+            // Speech to text on this machine: fetch its model on first run.
+            #[cfg(target_os = "macos")]
+            local_stt::ensure_model(app.handle(), &config);
             #[cfg(target_os = "macos")]
             calls::spawn(app.handle().clone(), shared.clone());
             let recorder = Recorder::spawn();
@@ -909,6 +920,11 @@ fn pipeline_loop(
                         // Read first: no lock may be held across the pill event.
                         let snapshot = cfg.read().unwrap().clone();
                         let style = take_style(&snapshot, false);
+                        // The local speech model loads in ~25 ms, while you speak.
+                        #[cfg(target_os = "macos")]
+                        if snapshot.local_stt == config::LocalStt::First && snapshot.local_stt.wanted() {
+                            local_stt::preload();
+                        }
                         if warm::wanted(&snapshot) {
                             let client = client.clone();
                             rt.spawn(async move { warm::warm(&client, &snapshot, style).await });
@@ -1059,22 +1075,32 @@ async fn process(
     rec.stt.base_url = cfg.stt().base_url.clone();
     rec.stt.api = cfg.stt().api.clone();
     rec.stt.model = cfg.stt().model.clone();
+    // A missing local model starts downloading now; this take goes to the server meanwhile.
+    #[cfg(target_os = "macos")]
+    local_stt::ensure_model(app, cfg);
     // Kept to check the audio if the transcript is one of Whisper's answers to silence.
     let heard = wav.clone();
-    let transcribed = stt::transcribe_full(client, cfg, wav).await;
+    let transcribed = stt::transcribe_take(client, cfg, wav).await;
     rec.stt.duration_ms = t0.elapsed().as_millis() as u64;
     let raw = match transcribed {
-        Ok((text, response)) => {
-            rec.stt.text = text.clone();
-            rec.stt.response = Some(response);
-            text
+        Ok(h) => {
+            #[cfg(target_os = "macos")]
+            if h.engine == stt::Engine::Local {
+                rec.stt.base_url = String::new();
+                rec.stt.api = Some("local".into());
+                rec.stt.model = local_stt::MODEL.file.into();
+            }
+            rec.stt.text = h.text.clone();
+            rec.stt.response = Some(h.response);
+            rec.stt.fell_back = h.fell_back;
+            log::info!("stt on {} {:?}: {:?}", h.engine.name(), t0.elapsed(), h.text);
+            h.text
         }
         Err(e) => {
             rec.stt.error = Some(format!("{e:#}"));
             return Err(e);
         }
     };
-    log::info!("stt {:?}: {raw:?}", t0.elapsed());
     let echo = dictionary::is_prompt_echo(&raw, &cfg.dictionary);
     if echo {
         log::info!("transcript is only the dictionary hint read back, treating it as silence");
