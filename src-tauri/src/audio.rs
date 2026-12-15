@@ -4,6 +4,7 @@
 use anyhow::{anyhow, Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -55,27 +56,39 @@ struct Active {
     channels: u16,
 }
 
+static CAPTURING: AtomicBool = AtomicBool::new(false);
+
+/// True while a dictation has the microphone open.
+pub fn capturing() -> bool {
+    CAPTURING.load(Ordering::SeqCst)
+}
+
 fn audio_thread(rx: Receiver<Cmd>) {
     let mut active: Option<Active> = None;
     while let Ok(cmd) = rx.recv() {
-        match cmd {
-            Cmd::Start(levels_tx) => {
-                active = None; // drop any previous stream
-                match start_stream(levels_tx) {
-                    Ok(a) => active = Some(a),
-                    Err(e) => log::error!("could not start microphone: {e:#}"),
+        handle(cmd, &mut active);
+        CAPTURING.store(active.is_some(), Ordering::SeqCst);
+    }
+}
+
+fn handle(cmd: Cmd, active: &mut Option<Active>) {
+    match cmd {
+        Cmd::Start(levels_tx) => {
+            *active = None; // drop any previous stream
+            match start_stream(levels_tx) {
+                Ok(a) => *active = Some(a),
+                Err(e) => log::error!("could not start microphone: {e:#}"),
+            }
+        }
+        Cmd::Stop(reply) => {
+            let result = match active.take() {
+                Some(a) => {
+                    let samples = std::mem::take(&mut *a.samples.lock().unwrap());
+                    encode_wav(&samples, a.rate, a.channels)
                 }
-            }
-            Cmd::Stop(reply) => {
-                let result = match active.take() {
-                    Some(a) => {
-                        let samples = std::mem::take(&mut *a.samples.lock().unwrap());
-                        encode_wav(&samples, a.rate, a.channels)
-                    }
-                    None => Err(anyhow!("microphone was not recording")),
-                };
-                let _ = reply.send(result);
-            }
+                None => Err(anyhow!("microphone was not recording")),
+            };
+            let _ = reply.send(result);
         }
     }
 }

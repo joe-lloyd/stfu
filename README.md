@@ -236,6 +236,8 @@ macOS 13 or newer. Choose **Start meeting transcript** in the menu bar when a ca
 - **Nobody else is notified.** Unlike Zoom's or Teams' own recording, the other people see nothing. Tell them, and check whether their jurisdiction requires consent.
 - **Speed.** Chunks end at the quietest moment of their last six seconds, so words are rarely cut in two. Transcription uses half the CPU cores. Intel Macs run about 3.7x faster than real time, because transcribe.cpp builds without AVX2 there so the app runs on every Intel Mac; Apple silicon is faster.
 
+**Reminder.** When a call app from Settings › Meetings picks up the microphone (a Teams call, a Slack huddle, Google Meet in a browser), a small prompt in the top-right corner asks whether to transcribe it: **Transcribe** starts the transcript, **Not now** or doing nothing for 45 seconds closes it. Each call is offered once. When a transcript is running and the call app has let go of the microphone for about 15 seconds, it says the call ended and offers **Stop transcript**. Nothing starts or stops without a click. On macOS 14 and later, Core Audio names each app using a microphone, and no permission is needed to read it. On macOS 13 it only says that something is using one, so the call app is taken to be the one in front, and the end of a call is not noticed. Turn the reminder off in Settings › Meetings (`meeting.remind` in the config file).
+
 **Copy last meeting transcript** in the menu bar puts the newest one on the clipboard. Windows and Linux are not supported yet: both need their own per-app audio capture.
 
 ## Behaviour details

@@ -4044,6 +4044,7 @@ dependencies = [
  "log",
  "nnnoiseless",
  "objc2",
+ "objc2-core-audio",
  "objc2-core-audio-types",
  "objc2-core-media",
  "objc2-foundation",

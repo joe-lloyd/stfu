@@ -6,7 +6,7 @@ export default defineConfig({
   clearScreen: false,
   build: {
     rollupOptions: {
-      input: { pill: "index.html", settings: "settings.html" },
+      input: { pill: "index.html", settings: "settings.html", call: "call.html" },
     },
   },
   server: {

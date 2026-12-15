@@ -33,8 +33,8 @@ pub fn save_config(
     mut cfg: Config,
 ) -> Result<(), String> {
     // The hotkey is owned by `set_hotkey`, which applies it live, the dictionary by
-    // `set_dictionary`, STFU mode by `set_stfu` and warming by `set_warm_mode`; a save from a
-    // window that loaded the config earlier must not put old values back. Read and written under
+    // `set_dictionary`, STFU mode by `set_stfu`, warming by `set_warm_mode` and the call reminder
+    // by `meeting_set_remind`; a save from a window that loaded the config earlier must not put old values back. Read and written under
     // one lock, so a tray change in between is not lost. The menus are updated after the lock is
     // released.
     {
@@ -44,6 +44,7 @@ pub fn save_config(
         cfg.dictionary = live.dictionary.clone();
         cfg.stfu = live.stfu.clone();
         cfg.warm = live.warm;
+        cfg.meeting.remind = live.meeting.remind;
         cfg.save().map_err(|e| format!("{e:#}"))?;
         *live = cfg.clone();
     }
@@ -626,6 +627,25 @@ pub fn set_warm_mode(state: State<'_, SharedConfig>, mode: crate::config::WarmMo
     Ok(())
 }
 
+/// A button on the call prompt: "start", "stop", or anything else to close it.
+#[tauri::command]
+pub fn call_answer(app: tauri::AppHandle, action: String) {
+    #[cfg(target_os = "macos")]
+    crate::calls::answer(&app, &action);
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, action);
+}
+
+/// Saves whether a call starting offers a transcript.
+#[tauri::command]
+pub fn meeting_set_remind(state: State<'_, SharedConfig>, on: bool) -> Result<(), String> {
+    let mut cfg = state.write().unwrap();
+    cfg.meeting.remind = on;
+    cfg.save().map_err(|e| format!("{e:#}"))?;
+    log::info!("call reminder: {on}");
+    Ok(())
+}
+
 #[derive(serde::Serialize)]
 pub struct HotkeyChoices {
     /// Keys that can be part of a hotkey on this platform.
@@ -765,6 +785,7 @@ pub struct MeetingStatus {
     screen_recording: bool,
     folder: String,
     apps: Vec<MeetingApp>,
+    remind: bool,
 }
 
 #[tauri::command]
@@ -797,6 +818,7 @@ pub fn meeting_status(state: State<'_, SharedConfig>) -> MeetingStatus {
             screen_recording: crate::permissions::screen_recording_granted(),
             folder: meeting::dir().map(|p| p.display().to_string()).unwrap_or_default(),
             apps,
+            remind: cfg.meeting.remind,
         }
     }
     #[cfg(not(target_os = "macos"))]
