@@ -13,6 +13,12 @@ jobs:
       matrix:
         os: [macos-latest, windows-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
+    env:
+      # The speech library (transcribe.cpp) tunes itself to the build machine's processor unless
+      # told otherwise, and users' processors may be older. Windows and Linux target the AVX2 tier,
+      # which the app checks for before it loads the model (local_stt::cpu_supported). macOS builds
+      # already pin their own floor.
+      TRANSCRIBE_CMAKE_ARGS: ${{ matrix.os != 'macos-latest' && '-DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON -DGGML_AVX512=OFF' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

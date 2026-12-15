@@ -86,7 +86,7 @@ pub async fn transcribe_take(client: &reqwest::Client, cfg: &Config, wav: Vec<u8
     if order.is_empty() {
         // Nothing can transcribe. With no key, a model still on its way is the reason to give: a
         // first launch needs no key, so its first takes may beat the download.
-        if cfg.local_stt.wanted() {
+        if cfg.local_stt.wanted() && crate::local_stt::cpu_supported() {
             bail!("the speech model is not downloaded yet (Settings shows its progress), and there is no speech-to-text key to use a server meanwhile");
         }
         // Otherwise the server's own error says what is missing.

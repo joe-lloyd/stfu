@@ -632,6 +632,8 @@ pub fn set_warm_mode(state: State<'_, SharedConfig>, mode: crate::config::WarmMo
 /// What Settings shows about speech to text on this machine.
 #[derive(serde::Serialize)]
 pub struct LocalSttStatus {
+    /// False on a processor the model cannot run on (see `local_stt::cpu_supported`).
+    supported: bool,
     mode: crate::config::LocalStt,
     model_name: String,
     model_mb: u64,
@@ -643,6 +645,7 @@ pub struct LocalSttStatus {
 pub fn local_stt_status(state: State<'_, SharedConfig>) -> LocalSttStatus {
     use crate::local_stt::MODEL;
     LocalSttStatus {
+        supported: crate::local_stt::cpu_supported(),
         mode: state.read().unwrap().local_stt,
         model_name: MODEL.name.into(),
         model_mb: MODEL.mb(),

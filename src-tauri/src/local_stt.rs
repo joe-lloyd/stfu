@@ -143,7 +143,24 @@ fn engine() -> std::sync::MutexGuard<'static, Option<Engine>> {
 
 /// True once the model file is here, so a take can be transcribed on this machine.
 pub fn ready() -> bool {
-    MODEL.ready()
+    cpu_supported() && MODEL.ready()
+}
+
+/// Whether this processor has the instructions the speech library was compiled for, so the model
+/// can run at all: without them the first take would end the app with an illegal instruction.
+/// Windows and Linux builds use the AVX2 tier (AVX2, FMA, F16C, BMI2: Intel since 2013, AMD since
+/// 2015), set by `TRANSCRIBE_CMAKE_ARGS` in the workflows; an older PC keeps the profile's
+/// speech-to-text. Every Intel Mac that runs macOS 12 has what the macOS build needs.
+pub fn cpu_supported() -> bool {
+    #[cfg(all(target_arch = "x86_64", not(target_os = "macos")))]
+    {
+        is_x86_feature_detected!("avx2")
+            && is_x86_feature_detected!("fma")
+            && is_x86_feature_detected!("f16c")
+            && is_x86_feature_detected!("bmi2")
+    }
+    #[cfg(not(all(target_arch = "x86_64", not(target_os = "macos"))))]
+    true
 }
 
 /// Loads the model in the background if it is here and not loaded yet: called when the hotkey
@@ -195,6 +212,9 @@ fn unload_when_idle() {
 
 /// Transcribes a recorder WAV. Blocking: a 10 s take is a fifth of a second of CPU.
 pub fn transcribe(wav: &[u8], cfg: &Config) -> Result<Heard> {
+    if !cpu_supported() {
+        bail!("this processor lacks AVX2, which {} needs", MODEL.name);
+    }
     let pcm = wav_to_pcm(wav)?;
     if pcm.iter().all(|s| s.abs() < SILENT) {
         log::info!("the take is digital silence, nothing to transcribe");
@@ -268,7 +288,7 @@ struct Progress {
 /// Settings hears `local-stt-progress` about four times a second and `local-stt-changed` when it
 /// ends. Cheap to call on every take.
 pub fn ensure_model(app: &AppHandle, cfg: &Config) {
-    if !cfg.local_stt.wanted() || ready() {
+    if !cfg.local_stt.wanted() || !cpu_supported() || ready() {
         return;
     }
     if MODEL.downloading() || LAST_FAILURE.lock().unwrap().is_some_and(|t| t.elapsed() < RETRY_AFTER) {
@@ -395,6 +415,12 @@ mod tests {
         rt.block_on(MODEL.download(|_, _| {})).unwrap();
         assert!(ready());
         assert_eq!(crate::models::sha256(&std::fs::read(MODEL.path().unwrap()).unwrap()), MODEL.sha256);
+    }
+
+    /// Every CI runner, and any PC since 2015, has what the model was compiled for.
+    #[test]
+    fn this_processor_can_run_the_model() {
+        assert!(cpu_supported());
     }
 
     #[test]

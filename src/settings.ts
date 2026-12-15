@@ -26,6 +26,7 @@ interface Config {
 const LOCAL_STT_MODES = ["first", "backup", "off"] as const;
 type LocalSttMode = (typeof LOCAL_STT_MODES)[number];
 interface LocalSttStatus {
+  supported: boolean;
   mode: LocalSttMode;
   model_name: string;
   model_mb: number;
@@ -166,19 +167,26 @@ async function saveWarm() {
 }
 
 /** Speech to text on this machine: the mode, and whether its model is here yet. */
+let localSttSupported = true;
+
 async function showLocalStt() {
   const s = await invoke<LocalSttStatus>("local_stt_status");
+  localSttSupported = s.supported;
   $("local-stt-label").textContent = `Transcribe on ${HERE}`;
-  $<HTMLSelectElement>("local-stt-mode").value = s.mode;
-  $("local-stt-model").textContent = s.ready
-    ? `${s.model_name} is downloaded. Audio transcribed here stays on ${HERE}; a cloud clean-up model still gets the text.`
-    : s.downloading
-      ? `Downloading ${s.model_name}…`
-      : `${s.model_name}, ${s.model_mb} MB. Downloaded once, then it works offline.`;
-  $("local-stt-download").hidden = s.ready || s.downloading;
-  $("local-stt-delete").hidden = !s.ready;
+  const mode = $<HTMLSelectElement>("local-stt-mode");
+  mode.value = s.mode;
+  mode.disabled = !s.supported;
+  $("local-stt-model").textContent = !s.supported
+    ? `This processor has no AVX2, which ${s.model_name} needs, so every take goes to the provider below.`
+    : s.ready
+      ? `${s.model_name} is downloaded. Audio transcribed here stays on ${HERE}; a cloud clean-up model still gets the text.`
+      : s.downloading
+        ? `Downloading ${s.model_name}…`
+        : `${s.model_name}, ${s.model_mb} MB. Downloaded once, then it works offline.`;
+  $("local-stt-download").hidden = !s.supported || s.ready || s.downloading;
+  $("local-stt-delete").hidden = !s.supported || !s.ready;
   $("stt-provider-label").textContent =
-    s.mode === "first" ? "Backup provider: while the model downloads, or if it fails" : "Provider";
+    s.supported && s.mode === "first" ? "Backup provider: while the model downloads, or if it fails" : "Provider";
 }
 
 async function saveLocalStt() {
@@ -437,7 +445,7 @@ async function load() {
 
   const p = profileByName(editing);
   // Transcribed on this machine first, a take needs no speech-to-text key.
-  const localFirst = (cfg.local_stt ?? "first") === "first";
+  const localFirst = localSttSupported && (cfg.local_stt ?? "first") === "first";
   if (!p.stt.api_key && !localFirst) setStatus("stt-status", "No key yet. Click “Get a key”, paste it here, then Test.");
   if (!p.llm.api_key && p.llm.enabled) setStatus("llm-status", "No key yet. Click “Get a key”, paste it here, then Test.");
 }
