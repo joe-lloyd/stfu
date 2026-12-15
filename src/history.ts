@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { HERE } from "./here";
 
 // One line of history/<day>.jsonl. Fields are optional here because the file may hold lines
 // written by an older or newer version of the app.
@@ -127,7 +128,7 @@ function card(r: Rec): HTMLElement {
   if (r.target_app?.name) meta.append(el("span", "", `→ ${r.target_app.name}`));
   if (r.output?.on_clipboard) meta.append(el("span", "badge", "on clipboard"));
   if (r.llm?.style === "stfu") meta.append(el("span", "badge stfu", "STFU"));
-  if (r.stt?.api === "local") meta.append(el("span", "badge", "on this Mac"));
+  if (r.stt?.api === "local") meta.append(el("span", "badge", `on ${HERE}`));
   if (r.stt?.fell_back) {
     const b = el("span", "badge warn", "backup transcriber");
     b.title = `The first speech-to-text failed, so the other one took over: ${r.stt.fell_back}`;
@@ -179,7 +180,7 @@ function card(r: Rec): HTMLElement {
       "2 · Speech to text",
       [
         ["model", [r.stt?.model, r.stt?.api].filter(Boolean).join(" · ")],
-        ["server", r.stt?.api === "local" ? "this Mac" : r.stt?.base_url],
+        ["server", r.stt?.api === "local" ? HERE : r.stt?.base_url],
         ["took", secs(r.stt?.duration_ms)],
         ["first try failed", r.stt?.fell_back],
         ["error", r.stt?.error],

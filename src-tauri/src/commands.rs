@@ -629,10 +629,9 @@ pub fn set_warm_mode(state: State<'_, SharedConfig>, mode: crate::config::WarmMo
     Ok(())
 }
 
-/// What Settings shows about speech to text on this machine. `supported` is false off macOS.
-#[derive(serde::Serialize, Default)]
+/// What Settings shows about speech to text on this machine.
+#[derive(serde::Serialize)]
 pub struct LocalSttStatus {
-    supported: bool,
     mode: crate::config::LocalStt,
     model_name: String,
     model_mb: u64,
@@ -642,21 +641,14 @@ pub struct LocalSttStatus {
 
 #[tauri::command]
 pub fn local_stt_status(state: State<'_, SharedConfig>) -> LocalSttStatus {
-    let mode = state.read().unwrap().local_stt;
-    #[cfg(target_os = "macos")]
-    {
-        use crate::local_stt::MODEL;
-        LocalSttStatus {
-            supported: true,
-            mode,
-            model_name: MODEL.name.into(),
-            model_mb: MODEL.bytes / 1_000_000,
-            ready: MODEL.ready(),
-            downloading: MODEL.downloading(),
-        }
+    use crate::local_stt::MODEL;
+    LocalSttStatus {
+        mode: state.read().unwrap().local_stt,
+        model_name: MODEL.name.into(),
+        model_mb: MODEL.mb(),
+        ready: MODEL.ready(),
+        downloading: MODEL.downloading(),
     }
-    #[cfg(not(target_os = "macos"))]
-    LocalSttStatus { mode, ..Default::default() }
 }
 
 /// Saves how speech to text on this machine shares the work with the profile's, and applies it:
@@ -678,36 +670,24 @@ pub fn set_local_stt(
         cfg
     };
     log::info!("speech to text on this machine: {mode:?}");
-    #[cfg(target_os = "macos")]
     if mode.wanted() {
         crate::local_stt::ensure_model(&app, &cfg);
     } else {
         crate::local_stt::unload();
     }
-    #[cfg(not(target_os = "macos"))]
-    let _ = (app, cfg);
     Ok(())
 }
 
 /// Downloads and verifies the local speech model now, reporting `local-stt-progress`.
 #[tauri::command]
 pub async fn local_stt_download(app: tauri::AppHandle) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    return crate::local_stt::download(&app).await.map_err(|e| format!("{e:#}"));
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = app;
-        Err("speech to text on this machine is macOS only for now".into())
-    }
+    crate::local_stt::download(&app).await.map_err(|e| format!("{e:#}"))
 }
 
 /// Off the main thread, like `set_local_stt`: the model is freed first.
 #[tauri::command(async)]
 pub fn local_stt_delete() -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    return crate::local_stt::delete().map_err(|e| format!("{e:#}"));
-    #[cfg(not(target_os = "macos"))]
-    Err("speech to text on this machine is macOS only for now".into())
+    crate::local_stt::delete().map_err(|e| format!("{e:#}"))
 }
 
 /// A button on the call prompt: "start", "stop", or anything else to close it.
@@ -895,7 +875,7 @@ pub fn meeting_status(state: State<'_, SharedConfig>) -> MeetingStatus {
             supported: crate::syscap::supported(),
             running: meeting::running(),
             model_name: meeting::MODEL.name.into(),
-            model_mb: meeting::MODEL.bytes / 1_000_000,
+            model_mb: meeting::MODEL.mb(),
             model_ready: meeting::model_ready(),
             downloading: meeting::downloading(),
             screen_recording: crate::permissions::screen_recording_granted(),

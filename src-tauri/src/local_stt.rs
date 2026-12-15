@@ -3,9 +3,9 @@
 //! The model is downloaded once (checked against its SHA-256). It loads in about 25 ms, so it is
 //! loaded when the hotkey goes down, while you speak, and freed after `IDLE` without a take. Its
 //! weights are memory-mapped from the file, so even while loaded it costs little memory the OS
-//! cannot take back (20 MB loaded, 126 MB after a 64 s take). Every take runs on the CPU: Metal
-//! hangs model loads on Intel Macs with AMD graphics, and the CPU is already far faster than
-//! real time (see `MODEL`).
+//! cannot take back (20 MB loaded, 126 MB after a 64 s take on macOS). Every take runs on the CPU,
+//! on every platform: Metal hangs model loads on Intel Macs with AMD graphics, and the CPU is
+//! already far faster than real time (see `MODEL`).
 
 use crate::config::Config;
 use crate::models::ModelFile;
@@ -101,15 +101,17 @@ fn refusal(languages: &[String], detects: bool, language: &str) -> Option<String
     (!known).then(|| format!("{} does not know the language {language:?}", MODEL.name))
 }
 
-/// The performance cores and two more. Measured on an M5 Pro (6 performance, 12 efficiency
-/// cores): 8 threads beat 6, 10 were no better, and 12 or more were slower.
+/// On Apple silicon the performance cores and two more. Measured on an M5 Pro (6 performance, 12
+/// efficiency cores): 8 threads beat 6, 10 were no better, and 12 or more were slower. Elsewhere
+/// half the logical cores, at most 8: the physical cores of a PC with two threads per core, which
+/// is what ggml runs best on.
 fn threads() -> i32 {
     let all = std::thread::available_parallelism().map_or(4, |n| n.get());
     #[cfg(target_os = "macos")]
     if let Some(n) = sysctl_u32("hw.perflevel0.physicalcpu").filter(|n| *n > 0) {
         return (n as usize + 2).min(all) as i32;
     }
-    all as i32
+    (all / 2).clamp(1, 8) as i32
 }
 
 #[cfg(target_os = "macos")]
@@ -274,7 +276,7 @@ pub fn ensure_model(app: &AppHandle, cfg: &Config) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        log::info!("downloading the local speech model: {} ({} MB)", MODEL.name, MODEL.bytes / 1_000_000);
+        log::info!("downloading the local speech model: {} ({} MB)", MODEL.name, MODEL.mb());
         let started = Instant::now();
         let mut last = Instant::now();
         let progress_app = app.clone();
@@ -392,9 +394,7 @@ mod tests {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(MODEL.download(|_, _| {})).unwrap();
         assert!(ready());
-        let mut sha = crate::models::Sha256::new();
-        sha.update(&std::fs::read(MODEL.path().unwrap()).unwrap());
-        assert_eq!(sha.finish(), MODEL.sha256);
+        assert_eq!(crate::models::sha256(&std::fs::read(MODEL.path().unwrap()).unwrap()), MODEL.sha256);
     }
 
     #[test]

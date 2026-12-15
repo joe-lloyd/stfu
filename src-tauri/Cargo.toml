@@ -29,6 +29,12 @@ log = "0.4"
 env_logger = "0.11"
 # The pill's bars follow the voice only: RNNoise, pure Rust, takes music and noise out first.
 nnnoiseless = { version = "0.5.2", default-features = false }
+# Speech to text on this machine, for dictation everywhere and meeting transcripts on macOS. CPU
+# only: the models are fast enough without a GPU, and Metal hangs model loads on Intel Macs with AMD
+# graphics.
+transcribe-cpp = { version = "0.6.0", default-features = false }
+# Checks downloaded models. Already built for Tauri's own code generation.
+sha2 = "0.10"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = "0.25"
@@ -42,9 +48,6 @@ objc2-core-media = "0.3"
 objc2-core-audio-types = "0.3"
 # Which apps are using a microphone, to notice a call starting (see calls.rs).
 objc2-core-audio = { version = "0.3", default-features = false, features = ["std", "AudioHardware"] }
-# Local speech-to-text for dictation and meeting transcripts. CPU only: the models are fast enough
-# without a GPU, and Metal hangs model loads on Intel Macs with AMD graphics.
-transcribe-cpp = { version = "0.6.0", default-features = false }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 rdev = "0.5"
