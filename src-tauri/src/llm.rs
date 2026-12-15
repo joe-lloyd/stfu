@@ -190,15 +190,7 @@ pub async fn cleanup_traced(
     // an instruction to translate: someone who pins Dutch still dictates the odd English sentence,
     // and "write it in Dutch" makes models translate that. Measured against the live model.
     let language = cfg.stt().language.trim();
-    let (prompt, reminder) = match style {
-        Style::Clean => (SYSTEM_PROMPT, ""),
-        Style::Stfu => (STFU_PROMPT, STFU_REMINDER),
-    };
-    let system = format!(
-        "{prompt}{}{}{reminder}",
-        crate::lang::cleanup_hint(language),
-        crate::dictionary::llm_section(&cfg.dictionary)
-    );
+    let system = system_prompt(cfg, style);
     let user = match crate::lang::english_name(language) {
         Some(name) => format!(
             "The speaker usually dictates in {name}. Write \"cleaned\" in the same language as the \
@@ -306,6 +298,40 @@ pub async fn cleanup_traced(
         ));
     }
     Ok(cleaned)
+}
+
+/// The system prompt a take of this style is sent: the style's rules, then the language's
+/// conventions and the dictionary.
+fn system_prompt(cfg: &Config, style: Style) -> String {
+    let (prompt, reminder) = match style {
+        Style::Clean => (SYSTEM_PROMPT, ""),
+        Style::Stfu => (STFU_PROMPT, STFU_REMINDER),
+    };
+    format!(
+        "{prompt}{}{}{reminder}",
+        crate::lang::cleanup_hint(cfg.stt().language.trim()),
+        crate::dictionary::llm_section(&cfg.dictionary)
+    )
+}
+
+/// A cold load can take this long when the GPU is busy with something else.
+const PRIME_TIMEOUT_SECS: u64 = 120;
+
+/// Sends the system prompt a take of this style will use, on its own, for one token back. A
+/// server on this machine loads the model and caches the prompt, so the take that follows only
+/// has its transcript left to read. On an RTX 3090 with llama3.2:3b: 7 to 10 s cold, 0.25 s warm.
+pub async fn prime(client: &reqwest::Client, cfg: &Config, style: Style) -> Result<()> {
+    let base = cfg.llm().base_url.trim_end_matches('/');
+    if wire_for(base, &cfg.llm().model, cfg.llm().wire.as_deref()) != Wire::Chat {
+        return Ok(());
+    }
+    let key = cfg.llm_key().context("no LLM API key")?;
+    let body = json!({
+        "model": cfg.llm().model, "max_tokens": 1,
+        "messages": [{"role": "system", "content": system_prompt(cfg, style)}],
+    });
+    let req = client.post(format!("{base}/chat/completions")).bearer_auth(key);
+    send(client, req, &body, PRIME_TIMEOUT_SECS).await?.into_result().map(drop)
 }
 
 enum Reply {

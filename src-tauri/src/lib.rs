@@ -19,6 +19,7 @@ mod stt;
 #[cfg(target_os = "macos")]
 mod syscap;
 mod updater;
+mod warm;
 
 use audio::Recorder;
 use config::Config;
@@ -238,7 +239,7 @@ fn set_take_style(app: &AppHandle, take: u64, style: llm::Style) {
 }
 
 /// The style for a take: STFU when it is on in the config, flipped if the switch key was pressed.
-fn take_style(cfg: &Config, switched: bool) -> llm::Style {
+pub(crate) fn take_style(cfg: &Config, switched: bool) -> llm::Style {
     if cfg.stfu.on != switched {
         llm::Style::Stfu
     } else {
@@ -529,6 +530,7 @@ pub fn run() {
             commands::copy_text,
             commands::last_dictation,
             commands::set_clipboard_mode,
+            commands::set_warm_mode,
             commands::meeting_status,
             commands::meeting_download_model,
             commands::meeting_delete_model,
@@ -807,6 +809,7 @@ pub fn run() {
             let test_tx = tx.clone();
             hotkey::spawn(keys, tx);
 
+            warm::spawn_keeper(shared.clone());
             let recorder = Recorder::spawn();
             let handle = app.handle().clone();
             let cfg = shared.clone();
@@ -880,7 +883,12 @@ fn pipeline_loop(
                         take_no = claim_pill(&app);
                         switched = false;
                         // Read first: no lock may be held across the pill event.
-                        let style = take_style(&cfg.read().unwrap(), false);
+                        let snapshot = cfg.read().unwrap().clone();
+                        let style = take_style(&snapshot, false);
+                        if warm::wanted(&snapshot) {
+                            let client = client.clone();
+                            rt.spawn(async move { warm::warm(&client, &snapshot, style).await });
+                        }
                         set_take_style(&app, take_no, style);
                         set_take_state(&app, take_no, "recording", None);
                         let app2 = app.clone();

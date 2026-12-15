@@ -353,6 +353,15 @@
           <button id="llm-test">Test</button>
         </div>
         <div class="status" id="llm-status"></div>
+        <div id="warm-row" hidden>
+          <label for="warm-mode">Load the model ahead of time</label>
+          <select id="warm-mode">
+            <option value="press">When I press the hotkey</option>
+            <option value="always">Keep it loaded all the time</option>
+            <option value="off">Off</option>
+          </select>
+          <div class="hint">Keeping it loaded holds it in memory: about 4 GB of GPU memory for llama3.2:3b.</div>
+        </div>
       </section>
 
       <section>

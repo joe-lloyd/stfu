@@ -100,6 +100,23 @@ pub struct Config {
     /// STFU mode: condense a ramble to its points instead of keeping every word.
     #[serde(default)]
     pub stfu: StfuConfig,
+    /// When a clean-up model on this machine is loaded ahead of a take (see warm.rs).
+    #[serde(default)]
+    pub warm: WarmMode,
+}
+
+/// Ollama unloads a model after five idle minutes, and loading it again made the next take wait
+/// 6 to 18 seconds. This decides when stfu loads it ahead of time. Cloud models are never warmed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WarmMode {
+    /// A take loads the model itself when the server has unloaded it.
+    Off,
+    /// When the hotkey goes down, so the model loads while you speak.
+    #[default]
+    Press,
+    /// All the time, so the server never unloads it.
+    Always,
 }
 
 /// STFU mode condenses what was said to its points (see llm.rs). It can be on for every take, or
@@ -321,6 +338,7 @@ impl Default for Config {
             meeting: MeetingConfig::default(),
             dictionary: Vec::new(),
             stfu: StfuConfig::default(),
+            warm: WarmMode::default(),
         }
     }
 }
