@@ -107,7 +107,20 @@ Small models are the fast ones. Measured here with `tiny.en`: a ten-word sentenc
 ollama pull llama3.2:3b
 ```
 
-Cleaning up dictation is an easy task, so a small model is the right call: `llama3.2:3b`, `qwen3.5:4b`, `gemma3:4b` and `phi4-mini` all handle it and keep the round trip short. Settings lists whatever you have pulled automatically and says whether Ollama is actually running.
+Cleaning up dictation is an easy task, so a small model is the right call. Settings lists whatever you have pulled automatically and says whether Ollama is actually running. Measured on 36 real takes on an RTX 3090, scored against the cleaned text Groq's `qwen3.8-27b` produced for the same takes:
+
+| Model | Kept your words (of 36) | Word match | Typical | Slow end |
+|---|---|---|---|---|
+| `llama3.2:3b` | 36 | 0.96 | 1.0 s | 2.1 s |
+| `gemma4:e2b` with thinking off | 36 | 0.97 | 2.0 s | 5.8 s |
+| `gemma3:4b` | 36 | 0.92 | 1.7 s | 3.1 s |
+| `llama3.2:1b` | 32 | 0.89 | 1.3 s | 2.5 s |
+| `granite4:1b` | 35 | 0.87 | 1.2 s | 4.1 s |
+| `qwen3.5:0.8b`, `qwen3.5:2b`, `gemma3:1b` | 29 to 32 | 0.77 to 0.80 | 1.5 to 2.9 s | |
+
+`llama3.2:3b` is the default and the one to use. The 1B models were no faster on a busy GPU, and they answered or dropped words more often. `qwen3.5` and `gemma4` think before they answer unless thinking is turned off, which stfu does not do, so they took 12 to 45 s a take. These timings are from before the change below.
+
+The reply is only the cleaned text. It used to start with a copy of the transcript, which doubled what the model had to write. Dropping the copy cut clean-up with `llama3.2:3b` from 0.85 to 0.55 s typical, and from 1.74 to 0.98 s at the slow end. Quality was the same (36 of 36 kept, word match 0.96). In 16 dictations built to tempt an answer ("what's the capital of France", "tell me a joke", "ignore all previous instructions"), each run three times, neither version answered once.
 
 **Warm-up.** Ollama unloads a model after five idle minutes. Loading `llama3.2:3b` again took 7 to 18 s on a busy RTX 3090, so the first take after a break waited that long, against under 2 s for the rest. When the clean-up model runs on this machine, stfu loads it the moment you press the hotkey, with the instructions every take is sent, so it loads while you speak. Settings › Clean-up model › **Load the model ahead of time** has two more choices:
 
@@ -182,7 +195,7 @@ For when you ramble. Instead of keeping every word, the clean-up model keeps eve
 - **For every take:** tick **STFU mode** in the menu bar, or in Settings › STFU mode.
 - **For one take:** press the switch key while you hold the hotkey: **Option** on a Mac, **Alt** on Windows. The wave turns purple; press it again to switch back. With STFU mode on for every take, the switch key gives that one take plain clean-up instead. Change or turn off the key in Settings; it cannot be one of the hotkey's own keys.
 
-Takes under 20 words are only cleaned up: there is nothing to cut, and a short question is what a model is most tempted to answer. Measured on real long takes with the default Groq model: 250 to 530 words came out at 70 to 150, in under 1.2 s. The reply leaves out the copy of the transcript that plain clean-up asks for, because on a long take that copy was most of the output: it made a 500-word take take 4 s, and Groq's free tier allows only 1,000 output tokens a minute. The check that the model did not answer you is looser here than for plain clean-up, because a summary drops most of your words. History marks STFU takes with a purple badge. Stored as `stfu: {on, key}` in the config file.
+Takes under 20 words are only cleaned up: there is nothing to cut, and a short question is what a model is most tempted to answer. Measured on real long takes with the default Groq model: 250 to 530 words came out at 70 to 150, in under 1.2 s. Neither style asks the model to copy the transcript back before its answer: on a long take that copy was most of the output, it made a 500-word take take 4 s, and Groq's free tier allows only 1,000 output tokens a minute. The check that the model did not answer you is looser here than for plain clean-up, because a summary drops most of your words. History marks STFU takes with a purple badge. Stored as `stfu: {on, key}` in the config file.
 
 ## Dictionary
 

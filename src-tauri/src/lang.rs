@@ -83,7 +83,7 @@ pub fn cleanup_hint(code: &str) -> String {
              - Capitalise days, months, languages and nationalities: Monday, January, Dutch.\n\
              Example\n\
              Transcript: \"\"\"um so I basically need to you know ship it by friday I mean thursday\"\"\"\n\
-             {\"original\": \"um so I basically need to you know ship it by friday I mean thursday\", \"cleaned\": \"I need to ship it by Thursday.\"}"
+             {\"cleaned\": \"I need to ship it by Thursday.\"}"
             .to_string(),
         "nl" => "\n\nThe speaker dictates in Dutch (Nederlands).\n\
              - Dutch fillers to drop: eh, ehm, uhm, nou, nou ja, zeg maar, weet je (wel), dus (when it starts a sentence as a filler), gewoon and eigenlijk ONLY when they add nothing.\n\
@@ -93,7 +93,7 @@ pub fn cleanup_hint(code: &str) -> String {
              - Keep English loanwords that Dutch speakers genuinely use (deployen, de build, de meeting); do not translate them.\n\
              Example\n\
              Transcript: \"\"\"eh ja we moeten eh even kijken naar de planning van volgende week dinsdag nee woensdag\"\"\"\n\
-             {\"original\": \"eh ja we moeten eh even kijken naar de planning van volgende week dinsdag nee woensdag\", \"cleaned\": \"Ja, we moeten even kijken naar de planning van volgende week woensdag.\"}"
+             {\"cleaned\": \"Ja, we moeten even kijken naar de planning van volgende week woensdag.\"}"
             .to_string(),
         "" => "\n\nThe language is not pinned: detect it from the transcript and clean it using that \
                language's own punctuation, capitalisation and filler-word conventions."

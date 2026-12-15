@@ -70,7 +70,7 @@ const LLM_PRESETS: Record<string, { url: string; models: string[]; keyUrl: strin
   groq: { url: "https://api.groq.com/openai/v1", models: ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"], keyUrl: "https://console.groq.com/keys", hint: "Same Groq key as speech-to-text works here. Free tier. Qwen keeps every sentence; gpt-oss-20b is faster but sometimes drops text." },
   ollama: {
     url: "http://localhost:11434/v1",
-    models: ["llama3.2:3b", "qwen3.5:4b", "gemma3:4b", "phi4-mini", "mistral", "llama3.1:8b"],
+    models: ["llama3.2:3b", "gemma3:4b", "phi4-mini", "mistral", "llama3.1:8b"],
     keyUrl: "https://ollama.com/download",
     hint: "Runs on this machine, no key and no network. Small models are the right choice here: cleaning up dictation is an easy task and speed matters more than depth.",
   },
