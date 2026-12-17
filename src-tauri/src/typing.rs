@@ -242,7 +242,8 @@ mod imp {
     }
 }
 
-/// True while stfu is typing, so the hotkey listener does not take its keys for the user's.
+/// True while a stroke's keys are going out, so the hotkey listener does not take them for the
+/// user's. Off while typing waits for the hotkey, so the user's keys still cancel that take.
 #[cfg(not(target_os = "macos"))]
 static TYPING: AtomicBool = AtomicBool::new(false);
 
@@ -266,11 +267,17 @@ mod imp {
     impl Keyboard {
         pub fn new() -> Result<Self> {
             let enigo = Enigo::new(&Settings::default()).context("initialising input synthesis")?;
-            TYPING.store(true, Ordering::SeqCst);
             Ok(Self { enigo })
         }
 
         pub fn press(&mut self, stroke: Stroke) -> Result<()> {
+            TYPING.store(true, Ordering::SeqCst);
+            let sent = self.send(stroke);
+            TYPING.store(false, Ordering::SeqCst);
+            sent
+        }
+
+        fn send(&mut self, stroke: Stroke) -> Result<()> {
             if stroke.shift {
                 self.key(SHIFT, Direction::Press)?;
             }
@@ -286,12 +293,6 @@ mod imp {
             self.enigo.raw(code(key), direction)?;
             std::thread::sleep(GAP);
             Ok(())
-        }
-    }
-
-    impl Drop for Keyboard {
-        fn drop(&mut self) {
-            TYPING.store(false, Ordering::SeqCst);
         }
     }
 

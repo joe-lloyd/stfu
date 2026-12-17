@@ -16,19 +16,17 @@ pub struct Inserted {
 }
 
 /// Typing leaves the clipboard alone unless the text should stay there, or some of it could not
-/// be typed: then all of it waits on the clipboard.
+/// be typed: then all of it waits on the clipboard. The keys are already in by then, so a failed
+/// copy is not a failed take.
 pub fn insert(text: &str, how: InsertMode, keep_on_clipboard: bool, paused: &AtomicBool) -> Result<Inserted> {
     if how == InsertMode::Paste {
         paste(text, keep_on_clipboard)?;
         return Ok(Inserted { kept: keep_on_clipboard, left_out: 0 });
     }
     let left_out = crate::typing::type_text(text, paused)?;
-    let kept = keep_on_clipboard || left_out > 0;
-    if kept {
-        arboard::Clipboard::new()
-            .and_then(|mut c| c.set_text(text.to_string()))
-            .context("writing clipboard")?;
-    }
+    let copy = || arboard::Clipboard::new().and_then(|mut c| c.set_text(text.to_string()));
+    let kept = (keep_on_clipboard || left_out > 0)
+        && copy().inspect_err(|e| log::warn!("typed, but could not copy the dictation: {e}")).is_ok();
     Ok(Inserted { kept, left_out })
 }
 
