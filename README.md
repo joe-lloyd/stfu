@@ -222,6 +222,16 @@ For when you ramble. Instead of keeping every word, the clean-up model keeps eve
 
 Takes under 20 words are only cleaned up: there is nothing to cut, and a short question is what a model is most tempted to answer. Measured on real long takes with the default Groq model: 250 to 530 words came out at 70 to 150, in under 1.2 s. Neither style asks the model to copy the transcript back before its answer: on a long take that copy was most of the output, it made a 500-word take take 4 s, and Groq's free tier allows only 1,000 output tokens a minute. The check that the model did not answer you is looser here than for plain clean-up, because a summary drops most of your words. History marks STFU takes with a purple badge. Stored as `stfu: {on, key}` in the config file.
 
+## Remote desktop mode
+
+For dictating into a remote desktop. Chrome Remote Desktop sends the other computer which keys you press, but it does not send a clipboard that changes while its window has focus. A paste there puts in whatever the other computer last copied, or nothing. With **Remote desktop mode** on, stfu types each dictation key by key instead, so the text arrives as typing on the computer you are looking at. The same goes for any remote screen or virtual machine that passes keys but not the clipboard.
+
+- Switch it in the menu bar (**Remote desktop mode: type, don't paste**) or in Settings › Remote desktop mode. Stored as `insert: "paste" | "type"` in the config file.
+- The keys are sent as positions on a US keyboard, and the other computer turns them into characters with its own layout, so it should use a US layout. Not US International: its dead keys turn a quote before a vowel into an accent.
+- Curly quotes, dashes, bullets and ellipses are typed as their plain versions, and accented letters without the accent (é types as e, ß as ss). Anything else, such as an emoji, € or a non-Latin script, cannot be typed: stfu types the rest and leaves the whole dictation on the clipboard, and the pill says "Couldn't type it all: copied".
+- New lines go in as Shift+Return, so a chat app on the other side does not send a list half written.
+- Typing takes about 3 ms per key event, so a 300-character dictation takes about 2 seconds. Typing pauses while you hold the hotkey for the next take, and stfu's own hotkey listener ignores the keys it types.
+
 ## Dictionary
 
 Settings › Dictionary holds the names and words the transcriber keeps getting wrong, and words that must be written one way. Each entry is the word as it should appear ("Koen") plus the spellings it tends to come out as ("Kuhn, Koon, Cohen"). An entry is used three ways:
@@ -299,6 +309,7 @@ Beyond that:
 | Hotkey does nothing, no pill appears | Input Monitoring missing, or another dictation app (Wispr Flow, macOS dictation on Fn) is grabbing the same key |
 | Pill appears but the wave is flat | Microphone missing or the wrong input device is selected in the OS |
 | Text is transcribed but nothing is pasted | Accessibility missing, or the target app refuses synthetic paste |
+| Nothing, or old text, is pasted into a remote desktop | The remote desktop does not pass the clipboard; switch on Remote desktop mode |
 | "no speech-to-text API key" | No key saved yet, and Transcribe on this machine is set to Never; add a key in Settings and press Test, or pick another option |
 | "the speech model is not downloaded yet" | No key saved yet, and the built-in model is still downloading (Settings shows its progress) or its download failed; wait, press Download, or add a key |
 
@@ -308,6 +319,6 @@ The log is at `~/Library/Application Support/stfu/stfu.log` on macOS and `%APPDA
 
 - API keys live in a plain JSON file or env vars, not the OS keychain.
 - No snippets or per-app styles yet, and the dictionary does not learn from your corrections by itself. All in `SPEC.md`.
-- Paste goes through the clipboard; apps that block paste (some password fields, some terminals) will not receive text.
+- Paste goes through the clipboard; apps that block paste (some password fields, some terminals) will not receive text. Remote desktop mode types the text instead, but only the characters a US keyboard has.
 - OpenCode Zen free models are promotional and may be withdrawn; switch `llm.model` if one stops responding. Some Zen models are served on `/responses` or `/messages` instead of `/chat/completions`; pick a model listed under chat completions.
 - Unsigned builds: Gatekeeper and SmartScreen will warn on first launch.

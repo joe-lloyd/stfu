@@ -90,6 +90,9 @@ pub struct Config {
     /// Whether a dictation stays on the clipboard after it is pasted.
     #[serde(default)]
     pub clipboard: ClipboardMode,
+    /// Pasted, or typed key by key for a remote desktop (see typing.rs).
+    #[serde(default)]
+    pub insert: InsertMode,
     /// Meeting transcripts (see meeting.rs).
     #[serde(default)]
     pub meeting: MeetingConfig,
@@ -235,6 +238,18 @@ impl ClipboardMode {
     }
 }
 
+/// How a dictation goes into the app in front.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InsertMode {
+    /// Through the clipboard and the paste shortcut: instant, and any character.
+    #[default]
+    Paste,
+    /// Key by key on a US layout: remote desktop mode. Chrome Remote Desktop and others pass key
+    /// presses to the far computer but not the clipboard.
+    Type,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HistoryConfig {
     /// Write every dictation, with each stage's input and output, to a daily file.
@@ -366,6 +381,7 @@ impl Default for Config {
             auto_update: true,
             history: HistoryConfig::default(),
             clipboard: ClipboardMode::default(),
+            insert: InsertMode::default(),
             meeting: MeetingConfig::default(),
             dictionary: Vec::new(),
             stfu: StfuConfig::default(),

@@ -265,6 +265,13 @@
         <div class="hint">Ramble as long as you like; what gets pasted is just the point, in your own words, with several points as a bullet list. Press the switch key while you hold the hotkey to flip that one take (the wave turns purple for STFU); press it again to flip back. Takes under about 20 words are only cleaned up, because there is nothing to cut. Also in the menu bar as <b>STFU mode</b>. It needs the clean-up model below.</div>
       </section>
 
+      <section id="remote-section">
+        <h2>Remote desktop mode</h2>
+        <label class="toggle"><input type="checkbox" id="remote-on" /> Type each dictation key by key instead of pasting it</label>
+        <span class="status" id="remote-status"></span>
+        <div class="hint">For Chrome Remote Desktop and other remote screens: they pass your key presses to the other computer, but not your clipboard. Typing assumes that computer uses a US keyboard layout. Accents are dropped (é types as e), new lines go in as Shift+Return, and if any character can't be typed the whole dictation also goes on the clipboard. Also in the menu bar.</div>
+      </section>
+
       <section id="profile-bar">
         <h2>Profile</h2>
         <div class="row">

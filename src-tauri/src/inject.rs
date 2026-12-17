@@ -1,11 +1,36 @@
 //! Puts text where the cursor is: clipboard + synthetic paste keystroke, then restores the
-//! clipboard unless the text should stay there.
+//! clipboard unless the text should stay there. Remote desktop mode types it instead.
 
+use crate::config::InsertMode;
 use anyhow::{Context, Result};
+use std::sync::atomic::AtomicBool;
 use std::thread::sleep;
 use std::time::Duration;
 
-pub fn paste(text: &str, keep_on_clipboard: bool) -> Result<()> {
+/// What became of the text besides going in.
+pub struct Inserted {
+    /// The dictation was left on the clipboard.
+    pub kept: bool,
+    /// Characters remote desktop mode could not type.
+    pub left_out: usize,
+}
+
+/// Typing leaves the clipboard alone unless the text should stay there, or some of it could not
+/// be typed: then all of it waits on the clipboard. The keys are already in by then, so a failed
+/// copy is not a failed take.
+pub fn insert(text: &str, how: InsertMode, keep_on_clipboard: bool, paused: &AtomicBool) -> Result<Inserted> {
+    if how == InsertMode::Paste {
+        paste(text, keep_on_clipboard)?;
+        return Ok(Inserted { kept: keep_on_clipboard, left_out: 0 });
+    }
+    let left_out = crate::typing::type_text(text, paused)?;
+    let copy = || arboard::Clipboard::new().and_then(|mut c| c.set_text(text.to_string()));
+    let kept = (keep_on_clipboard || left_out > 0)
+        && copy().inspect_err(|e| log::warn!("typed, but could not copy the dictation: {e}")).is_ok();
+    Ok(Inserted { kept, left_out })
+}
+
+fn paste(text: &str, keep_on_clipboard: bool) -> Result<()> {
     let mut clipboard = arboard::Clipboard::new().context("opening clipboard")?;
     let previous = clipboard.get_text().ok();
     clipboard.set_text(text.to_string()).context("writing clipboard")?;

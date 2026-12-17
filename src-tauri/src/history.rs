@@ -126,6 +126,9 @@ pub struct Output {
     /// The text was left on the clipboard instead of putting the previous contents back.
     #[serde(default)]
     pub on_clipboard: bool,
+    /// Typed key by key in remote desktop mode instead of pasted.
+    #[serde(default)]
+    pub typed: bool,
 }
 
 pub fn dir() -> Result<PathBuf> {

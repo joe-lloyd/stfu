@@ -230,7 +230,7 @@ mod imp {
     use super::*;
     use core_graphics::event::{
         CGEventFlags, CGEventTap, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement,
-        CGEventType, CallbackResult,
+        CGEventType, CallbackResult, EventField,
     };
     use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
     use std::sync::Mutex;
@@ -298,6 +298,12 @@ mod imp {
                             }
                             _ => {}
                         }
+                        // Remote desktop mode's typing, Shift included, is not the user's keys.
+                        if event.get_integer_value_field(EventField::EVENT_SOURCE_USER_DATA)
+                            == crate::typing::SYNTHETIC
+                        {
+                            return CallbackResult::Keep;
+                        }
                         if matches!(etype, CGEventType::KeyDown) {
                             if let Some(ev) = keys.lock().unwrap().other_key() {
                                 log::info!("key pressed while the hotkey was held; take dropped");
@@ -319,7 +325,7 @@ mod imp {
                             "tap event {:?} keycode {} flags {:#x} held={all_held}",
                             etype,
                             event.get_integer_value_field(
-                                core_graphics::event::EventField::KEYBOARD_EVENT_KEYCODE
+                                EventField::KEYBOARD_EVENT_KEYCODE
                             ),
                             flags.bits()
                         );
@@ -441,9 +447,10 @@ mod imp {
                         let switch_held = switch.is_some_and(|k| held.contains(&k));
                         (all, pressed.is_some_and(|k| combo.contains(&k)), switch_held)
                     };
-                    // Any other non-modifier key while the hotkey is held drops the take.
+                    // Any other non-modifier key while the hotkey is held drops the take, unless
+                    // it is remote desktop mode typing.
                     if let Some(k) = pressed {
-                        if !in_combo && !is_modifier(k) {
+                        if !in_combo && !is_modifier(k) && !crate::typing::active() {
                             if let Some(ev) = keys.other_key() {
                                 log::info!("key pressed while the hotkey was held; take dropped");
                                 let _ = tx.send(ev);

@@ -6,10 +6,12 @@ use crate::{audio, history, lang, llm, stt, SharedConfig};
 use tauri::menu::{CheckMenuItem, Submenu};
 use tauri::{Emitter, State, Wry};
 
-/// The tray's language submenu, so a change made in Settings updates the menu too.
 /// The tray's "STFU mode" tick, kept in step when Settings changes it.
 pub struct StfuMenu(pub CheckMenuItem<Wry>);
+/// The tray's remote desktop mode tick, kept in step when Settings switches it.
+pub struct InsertMenu(pub CheckMenuItem<Wry>);
 
+/// The tray's language submenu, so a change made in Settings updates the menu too.
 pub struct LangMenu {
     pub items: Vec<CheckMenuItem<Wry>>,
     pub submenu: Submenu<Wry>,
@@ -33,10 +35,10 @@ pub fn save_config(
     mut cfg: Config,
 ) -> Result<(), String> {
     // The hotkey is owned by `set_hotkey`, which applies it live, the dictionary by
-    // `set_dictionary`, STFU mode by `set_stfu`, warming by `set_warm_mode`, speech to text on
-    // this machine by `set_local_stt` and the call reminder by `meeting_set_remind`; a save from
-    // a window that loaded the config earlier must not put old values back. Read and written
-    // under one lock, so a tray change in between is not lost.
+    // `set_dictionary`, STFU mode by `set_stfu`, remote desktop mode by `set_insert_mode`, warming
+    // by `set_warm_mode`, speech to text on this machine by `set_local_stt` and the call reminder
+    // by `meeting_set_remind`; a save from a window that loaded the config earlier must not put
+    // old values back. Read and written under one lock, so a tray change in between is not lost.
     // The menus are updated after the lock is released.
     {
         let mut live = state.write().unwrap();
@@ -44,6 +46,7 @@ pub fn save_config(
         cfg.hotkey_rev = live.hotkey_rev;
         cfg.dictionary = live.dictionary.clone();
         cfg.stfu = live.stfu.clone();
+        cfg.insert = live.insert;
         cfg.warm = live.warm;
         cfg.local_stt = live.local_stt;
         cfg.meeting.remind = live.meeting.remind;
@@ -614,6 +617,12 @@ pub fn set_clipboard_mode(
     cfg.save().map_err(|e| format!("{e:#}"))?;
     log::info!("clipboard mode: {mode:?}");
     Ok(())
+}
+
+/// Saves whether dictations are pasted or typed; takes effect from the next dictation.
+#[tauri::command]
+pub fn set_insert_mode(app: tauri::AppHandle, mode: crate::config::InsertMode) -> Result<(), String> {
+    crate::set_insert(&app, mode, false).map_err(|e| format!("{e:#}"))
 }
 
 /// Saves when a local clean-up model is loaded ahead of a take; the keeper applies it at once.
