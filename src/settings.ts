@@ -17,6 +17,7 @@ interface Config {
   auto_update: boolean;
   history: HistoryConfig;
   clipboard?: ClipboardMode;
+  insert?: InsertMode;
   meeting?: MeetingConfig;
   dictionary?: DictEntry[];
   stfu?: StfuConfig;
@@ -35,6 +36,7 @@ interface LocalSttStatus {
 }
 interface StfuConfig { on: boolean; key: string }
 type ClipboardMode = "when_no_text_field" | "always" | "never";
+type InsertMode = "paste" | "type";
 const WARM_MODES = ["press", "always", "off"] as const;
 type WarmMode = (typeof WARM_MODES)[number];
 const LOCAL_HOSTS = ["localhost", "127.0.0.1", "0.0.0.0", "[::1]", "::1"];
@@ -310,6 +312,8 @@ function collect(): Config {
     // Owned by the History tab, which saves it on its own; carry the live values through.
     history: historyOptions(),
     clipboard: $<HTMLSelectElement>("clipboard-mode").value as ClipboardMode,
+    // Owned by the remote desktop toggle, which saves it on its own.
+    insert: cfg.insert,
     // Owned by the Meetings tab, which saves it on its own.
     meeting: meetingOptions(cfg.meeting),
     // Owned by the Dictionary tab, which saves it on its own; sent along so Test uses it.
@@ -432,6 +436,7 @@ async function load() {
   applyHistoryConfig(cfg.history);
   applyDictionary(cfg.dictionary);
   $<HTMLSelectElement>("clipboard-mode").value = cfg.clipboard ?? "when_no_text_field";
+  $<HTMLInputElement>("remote-on").checked = cfg.insert === "type";
   $<HTMLSelectElement>("warm-mode").value = cfg.warm ?? "press";
   await showLocalStt();
   showLast(await invoke<LastDictation | null>("last_dictation"));
@@ -661,6 +666,18 @@ $("clipboard-mode").addEventListener("change", async (e) => {
     setStatus("last-status", "Saved.", "ok");
   } catch (err) {
     setStatus("last-status", String(err), "err");
+  }
+});
+$("remote-on").addEventListener("change", async (e) => {
+  const box = e.target as HTMLInputElement;
+  const mode: InsertMode = box.checked ? "type" : "paste";
+  try {
+    await invoke("set_insert_mode", { mode });
+    cfg.insert = mode;
+    setStatus("remote-status", mode === "type" ? "Saved. Dictations are typed." : "Saved. Dictations are pasted.", "ok");
+  } catch (err) {
+    box.checked = !box.checked;
+    setStatus("remote-status", String(err), "err");
   }
 });
 listen<LastDictation>("last-dictation", (e) => showLast(e.payload));

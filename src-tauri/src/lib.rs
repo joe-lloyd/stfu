@@ -22,6 +22,7 @@ mod permissions;
 mod stt;
 #[cfg(target_os = "macos")]
 mod syscap;
+mod typing;
 mod updater;
 mod warm;
 
@@ -287,6 +288,24 @@ pub(crate) fn set_stfu(app: &AppHandle, stfu: config::StfuConfig, notify_setting
     }
     let key = if stfu.key.is_empty() { "none" } else { &stfu.key };
     log::info!("STFU mode {}, switch key {key}", if stfu.on { "on" } else { "off" });
+    Ok(())
+}
+
+/// Switches remote desktop mode, keeping the tray tick and (when the change came from the tray)
+/// an open Settings window in step. Nothing changes if the save fails.
+pub(crate) fn set_insert(app: &AppHandle, how: config::InsertMode, notify_settings: bool) -> anyhow::Result<()> {
+    let shared = app.state::<SharedConfig>();
+    let mut cfg = shared.write().unwrap();
+    let mut next = cfg.clone();
+    next.insert = how;
+    next.save()?;
+    *cfg = next;
+    drop(cfg);
+    let _ = app.state::<commands::InsertMenu>().0.set_checked(how == config::InsertMode::Type);
+    if notify_settings {
+        let _ = app.emit_to(SETTINGS, "config-changed", ());
+    }
+    log::info!("insert mode: {how:?}");
     Ok(())
 }
 
@@ -569,6 +588,7 @@ pub fn run() {
             commands::dictionary_suggest,
             commands::pill_report,
             commands::set_stfu,
+            commands::set_insert_mode,
         ])
         .on_window_event(|window, event| {
             // Closing the settings window hides it so it can be reopened from the tray.
@@ -645,6 +665,10 @@ pub fn run() {
                 .checked(config.stfu.on)
                 .build(app)?;
             app.manage(commands::StfuMenu(stfu.clone()));
+            let remote = CheckMenuItemBuilder::with_id("remote", "Remote desktop mode: type, don't paste")
+                .checked(config.insert == config::InsertMode::Type)
+                .build(app)?;
+            app.manage(commands::InsertMenu(remote.clone()));
             let autostart = CheckMenuItemBuilder::with_id("autostart", "Launch at login")
                 .checked(config.launch_at_login)
                 .build(app)?;
@@ -654,7 +678,7 @@ pub fn run() {
                 .items(&[&settings, &copy_last])
                 .item(&profile_menu)
                 .item(&language_menu)
-                .items(&[&stfu, &autostart])
+                .items(&[&stfu, &remote, &autostart])
                 .separator();
             #[cfg(target_os = "macos")]
             let meeting_item = MenuItemBuilder::with_id("meeting", START_MEETING).build(app)?;
@@ -668,6 +692,7 @@ pub fn run() {
             let menu = menu.items(&[&update, &quit]).build()?;
             let autostart_item = autostart.clone();
             let stfu_item = stfu.clone();
+            let remote_item = remote.clone();
             let shared_for_tray = shared.clone();
             let lang_items_for_tray = lang_items.clone();
             let language_menu_for_tray = language_menu.clone();
@@ -690,6 +715,14 @@ pub fn run() {
                         if let Err(e) = set_stfu(app, stfu, true) {
                             log::error!("could not save STFU mode: {e:#}");
                             let _ = stfu_item.set_checked(!on);
+                        }
+                    }
+                    "remote" => {
+                        let on = remote_item.is_checked().unwrap_or(false);
+                        let how = if on { config::InsertMode::Type } else { config::InsertMode::Paste };
+                        if let Err(e) = set_insert(app, how, true) {
+                            log::error!("could not save remote desktop mode: {e:#}");
+                            let _ = remote_item.set_checked(!on);
                         }
                     }
                     id if id.starts_with("profile:") => {
@@ -1060,7 +1093,7 @@ struct Done {
 async fn process(
     app: &AppHandle,
     take_no: u64,
-    holding: &AtomicBool,
+    holding: &Arc<AtomicBool>,
     cfg: &Config,
     client: &reqwest::Client,
     wav: Vec<u8>,
@@ -1172,9 +1205,15 @@ async fn process(
     while holding.load(Ordering::SeqCst) {
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
-    set_take_state(app, take_no, "processing", Some("Pasting…".into()));
+    let how = cfg.insert;
+    let doing = match how {
+        config::InsertMode::Paste => "Pasting…",
+        config::InsertMode::Type => "Typing…",
+    };
+    set_take_state(app, take_no, "processing", Some(doing.into()));
     let to_paste = text.clone();
     let mode = cfg.clipboard;
+    let paused = holding.clone();
     let t2 = Instant::now();
     // Where the focus is decides whether the text also stays on the clipboard: with no text field
     // to paste into it would otherwise be lost. Still pasted either way: the check can be wrong,
@@ -1182,25 +1221,36 @@ async fn process(
     let pasted = tokio::task::spawn_blocking(move || {
         let focus = focus::current();
         let keep = mode.keeps(focus);
-        inject::paste(&to_paste, keep).map(|()| (focus, keep))
+        inject::insert(&to_paste, how, keep, &paused).map(|put| (focus, put))
     })
     .await
     .map_err(anyhow::Error::from)
     .and_then(|r| r);
     rec.output.paste_ms = t2.elapsed().as_millis() as u64;
-    let (focus, kept) = match pasted {
+    let (focus, put) = match pasted {
         Ok(p) => p,
         Err(e) => {
             rec.output.paste_error = Some(format!("{e:#}"));
             return Err(e);
         }
     };
+    let kept = put.kept;
     rec.output.pasted = true;
+    rec.output.typed = how == config::InsertMode::Type;
     rec.output.focus = Some(focus.as_str().into());
     rec.output.on_clipboard = kept;
     rec.outcome = "pasted".into();
-    log::info!("total {:?} | focus {} | left on clipboard: {kept}", t0.elapsed(), focus.as_str());
-    let note = (kept && focus == focus::Focus::NoTextField).then_some("Copied to clipboard");
+    log::info!(
+        "total {:?} | {how:?} | focus {} | left on clipboard: {kept} | could not type: {}",
+        t0.elapsed(),
+        focus.as_str(),
+        put.left_out
+    );
+    let note = match (put.left_out, kept && focus == focus::Focus::NoTextField) {
+        (1.., _) => Some("Couldn't type it all: copied"),
+        (0, true) => Some("Copied to clipboard"),
+        (0, false) => None,
+    };
     Ok(Some(Done { note }))
 }
 
