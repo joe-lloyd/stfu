@@ -824,6 +824,13 @@ pub fn run() {
             // Background auto-update: first check shortly after launch, then every few hours.
             updater::start(app.handle().clone());
 
+            // A development test take (audio.rs) plays a file, not the microphone, and asks for no
+            // permission, so it leaves no dialog behind.
+            #[cfg(all(target_os = "macos", debug_assertions))]
+            let ask = audio::test_take::recording().is_none();
+            #[cfg(all(target_os = "macos", not(debug_assertions)))]
+            let ask = true;
+
             // macOS applies a new Accessibility or Input Monitoring grant only to a freshly
             // started process, so watch for either landing and restart ourselves. Without this the
             // user grants the permission, nothing changes, and the app looks broken.
@@ -832,7 +839,7 @@ pub fn run() {
                 let ax = permissions::accessibility_trusted();
                 let im = permissions::input_monitoring_granted();
                 log::info!("accessibility trusted: {ax} | input monitoring granted: {im}");
-                if !ax {
+                if !ax && ask {
                     log::warn!("requesting Accessibility; will restart once granted");
                     permissions::request_accessibility();
                 }
@@ -857,7 +864,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             let input_monitoring = {
                 let granted = permissions::input_monitoring_granted();
-                if !granted {
+                if !granted && ask {
                     log::warn!("requesting Input Monitoring; without it the hotkey cannot work");
                     permissions::request_input_monitoring();
                 }
@@ -920,17 +927,25 @@ pub fn run() {
             // Development builds: STFU_TEST_TAKE plays a recording into one take (audio.rs). The
             // take starts once the pill has loaded and is cancelled when the recording ends, so
             // nothing is transcribed; then the app quits. STFU_TEST_TRACE names the file the
-            // pill's trace of what it drew goes to.
+            // pill's trace of what it drew goes to. STFU_TEST_SWITCH presses the switch key that
+            // many times during the take, and STFU_TEST_LET_GO lets go of the hotkey instead of
+            // cancelling, so the take is processed (scripts/dump-check.py).
             #[cfg(debug_assertions)]
             if let Some(length) = audio::test_take::length() {
                 let handle = app.handle().clone();
+                let (presses, let_go) = (audio::test_take::presses(), audio::test_take::let_go());
                 std::thread::spawn(move || {
                     std::thread::sleep(Duration::from_secs(4));
                     let _ = handle.emit_to(PILL, "pill-trace", true);
                     let _ = test_tx.send(HotkeyEvent::Down);
+                    for _ in 0..presses {
+                        std::thread::sleep(Duration::from_millis(150));
+                        let _ = test_tx.send(HotkeyEvent::Switch);
+                    }
                     std::thread::sleep(length + Duration::from_millis(600));
-                    let _ = test_tx.send(HotkeyEvent::Cancel);
-                    std::thread::sleep(Duration::from_secs(2));
+                    let end = if let_go { HotkeyEvent::Up } else { HotkeyEvent::Cancel };
+                    let _ = test_tx.send(end);
+                    std::thread::sleep(Duration::from_secs(if let_go { 6 } else { 2 }));
                     handle.exit(0);
                 });
             }

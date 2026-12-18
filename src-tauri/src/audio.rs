@@ -141,6 +141,17 @@ pub mod test_take {
         std::env::var_os("STFU_TEST_TAKE").map(PathBuf::from)
     }
 
+    /// How often the test take presses the switch key: `STFU_TEST_SWITCH`, 0 when unset.
+    pub fn presses() -> u32 {
+        std::env::var("STFU_TEST_SWITCH").ok().and_then(|n| n.parse().ok()).unwrap_or(0)
+    }
+
+    /// `STFU_TEST_LET_GO`: the test take lets go of the hotkey, so it is processed, instead of
+    /// being cancelled.
+    pub fn let_go() -> bool {
+        std::env::var_os("STFU_TEST_LET_GO").is_some()
+    }
+
     /// The recording's length.
     pub fn length() -> Option<Duration> {
         let reader = hound::WavReader::open(recording()?).ok()?;
