@@ -4,6 +4,7 @@ mod calls;
 mod commands;
 mod config;
 mod dictionary;
+mod dump;
 mod flac;
 mod focus;
 mod hallucination;
@@ -252,19 +253,52 @@ fn release_pill(app: &AppHandle, take: u64) {
     }
 }
 
-/// Tells the pill which style the take will be cleaned up in, while `take` owns it.
-fn set_take_style(app: &AppHandle, take: u64, style: llm::Style) {
+/// Tells the pill what the take will become, while `take` owns it.
+fn set_take_output(app: &AppHandle, take: u64, output: Output) {
     if PILL_OWNER.load(Ordering::SeqCst) == take {
-        let _ = app.emit_to(PILL, "style", style.name());
+        let _ = app.emit_to(PILL, "style", output.name());
     }
 }
 
-/// The style for a take: STFU when it is on in the config, flipped if the switch key was pressed.
-pub(crate) fn take_style(cfg: &Config, switched: bool) -> llm::Style {
-    if cfg.stfu.on != switched {
+/// What a take becomes: text in one of the clean-up styles, or the recording itself as an audio
+/// file (file dump mode).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Output {
+    Text(llm::Style),
+    Dump,
+}
+
+impl Output {
+    /// The name the pill is sent: "clean", "stfu" or "dump".
+    fn name(self) -> &'static str {
+        match self {
+            Output::Text(style) => style.name(),
+            Output::Dump => "dump",
+        }
+    }
+}
+
+/// The style a take starts in: STFU when it is on in the config.
+pub(crate) fn usual_style(cfg: &Config) -> llm::Style {
+    if cfg.stfu.on {
         llm::Style::Stfu
     } else {
         llm::Style::Clean
+    }
+}
+
+/// What a take becomes after the switch key was pressed `presses` times during it. Each press
+/// goes one step round: the usual style, the other style, a file dump, and back again.
+fn take_output(cfg: &Config, presses: u32) -> Output {
+    let usual = usual_style(cfg);
+    let other = match usual {
+        llm::Style::Clean => llm::Style::Stfu,
+        llm::Style::Stfu => llm::Style::Clean,
+    };
+    match presses % 3 {
+        0 => Output::Text(usual),
+        1 => Output::Text(other),
+        _ => Output::Dump,
     }
 }
 
@@ -790,6 +824,13 @@ pub fn run() {
             // Background auto-update: first check shortly after launch, then every few hours.
             updater::start(app.handle().clone());
 
+            // A development test take (audio.rs) plays a file, not the microphone, and asks for no
+            // permission, so it leaves no dialog behind.
+            #[cfg(all(target_os = "macos", debug_assertions))]
+            let ask = audio::test_take::recording().is_none();
+            #[cfg(all(target_os = "macos", not(debug_assertions)))]
+            let ask = true;
+
             // macOS applies a new Accessibility or Input Monitoring grant only to a freshly
             // started process, so watch for either landing and restart ourselves. Without this the
             // user grants the permission, nothing changes, and the app looks broken.
@@ -798,7 +839,7 @@ pub fn run() {
                 let ax = permissions::accessibility_trusted();
                 let im = permissions::input_monitoring_granted();
                 log::info!("accessibility trusted: {ax} | input monitoring granted: {im}");
-                if !ax {
+                if !ax && ask {
                     log::warn!("requesting Accessibility; will restart once granted");
                     permissions::request_accessibility();
                 }
@@ -823,7 +864,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             let input_monitoring = {
                 let granted = permissions::input_monitoring_granted();
-                if !granted {
+                if !granted && ask {
                     log::warn!("requesting Input Monitoring; without it the hotkey cannot work");
                     permissions::request_input_monitoring();
                 }
@@ -886,17 +927,25 @@ pub fn run() {
             // Development builds: STFU_TEST_TAKE plays a recording into one take (audio.rs). The
             // take starts once the pill has loaded and is cancelled when the recording ends, so
             // nothing is transcribed; then the app quits. STFU_TEST_TRACE names the file the
-            // pill's trace of what it drew goes to.
+            // pill's trace of what it drew goes to. STFU_TEST_SWITCH presses the switch key that
+            // many times during the take, and STFU_TEST_LET_GO lets go of the hotkey instead of
+            // cancelling, so the take is processed (scripts/dump-check.py).
             #[cfg(debug_assertions)]
             if let Some(length) = audio::test_take::length() {
                 let handle = app.handle().clone();
+                let (presses, let_go) = (audio::test_take::presses(), audio::test_take::let_go());
                 std::thread::spawn(move || {
                     std::thread::sleep(Duration::from_secs(4));
                     let _ = handle.emit_to(PILL, "pill-trace", true);
                     let _ = test_tx.send(HotkeyEvent::Down);
+                    for _ in 0..presses {
+                        std::thread::sleep(Duration::from_millis(150));
+                        let _ = test_tx.send(HotkeyEvent::Switch);
+                    }
                     std::thread::sleep(length + Duration::from_millis(600));
-                    let _ = test_tx.send(HotkeyEvent::Cancel);
-                    std::thread::sleep(Duration::from_secs(2));
+                    let end = if let_go { HotkeyEvent::Up } else { HotkeyEvent::Cancel };
+                    let _ = test_tx.send(end);
+                    std::thread::sleep(Duration::from_secs(if let_go { 6 } else { 2 }));
                     handle.exit(0);
                 });
             }
@@ -925,8 +974,8 @@ fn pipeline_loop(
     let mut take = history::new_record();
     // The take's claim on the pill (see `claim_pill`).
     let mut take_no = 0;
-    // The switch key was pressed an odd number of times during this take (see `take_style`).
-    let mut switched = false;
+    // How often the switch key was pressed during this take (see `take_output`).
+    let mut presses = 0;
     // The previous take's processing, which the next one waits for so pastes keep their order.
     let mut previous: Option<tokio::task::JoinHandle<()>> = None;
 
@@ -946,10 +995,10 @@ fn pipeline_loop(
                         take = history::new_record();
                         take.target_app = history::frontmost_app();
                         take_no = claim_pill(&app);
-                        switched = false;
+                        presses = 0;
                         // Read first: no lock may be held across the pill event.
                         let snapshot = cfg.read().unwrap().clone();
-                        let style = take_style(&snapshot, false);
+                        let style = usual_style(&snapshot);
                         // The local speech model loads in ~25 ms, while you speak.
                         if snapshot.local_stt == config::LocalStt::First {
                             local_stt::preload();
@@ -958,7 +1007,7 @@ fn pipeline_loop(
                             let client = client.clone();
                             rt.spawn(async move { warm::warm(&client, &snapshot, style).await });
                         }
-                        set_take_style(&app, take_no, style);
+                        set_take_output(&app, take_no, Output::Text(style));
                         set_take_state(&app, take_no, "recording", None);
                         let app2 = app.clone();
                         std::thread::spawn(move || {
@@ -979,10 +1028,10 @@ fn pipeline_loop(
                 if !recording {
                     continue;
                 }
-                switched = !switched;
-                let style = take_style(&cfg.read().unwrap(), switched);
-                log::info!("switch key: this take is {}", style.name());
-                set_take_style(&app, take_no, style);
+                presses += 1;
+                let output = take_output(&cfg.read().unwrap(), presses);
+                log::info!("switch key: this take is {}", output.name());
+                set_take_output(&app, take_no, output);
             }
             HotkeyEvent::Cancel => {
                 if !recording {
@@ -1012,7 +1061,7 @@ fn pipeline_loop(
                 }
                 let held = started_at.elapsed();
                 let snapshot = cfg.read().unwrap().clone();
-                let style = take_style(&snapshot, switched);
+                let output = take_output(&snapshot, presses);
                 let mut rec = std::mem::replace(&mut take, history::new_record());
                 rec.profile = snapshot.active_profile.clone();
                 rec.language = snapshot.stt().language.trim().to_string();
@@ -1051,9 +1100,10 @@ fn pipeline_loop(
                         Err(e) => log::warn!("could not keep audio for history: {e:#}"),
                     }
                 }
-                set_take_state(&app, take_no, "processing", Some("Transcribing…".into()));
+                let doing = if output == Output::Dump { "Saving the file…" } else { "Transcribing…" };
+                set_take_state(&app, take_no, "processing", Some(doing.into()));
 
-                if snapshot.needs_setup() {
+                if snapshot.needs_setup() && output != Output::Dump {
                     show_settings(&app);
                 }
                 let (app2, client2, holding2) = (app.clone(), client.clone(), holding.clone());
@@ -1063,8 +1113,12 @@ fn pipeline_loop(
                         let _ = before.await;
                     }
                     let t0 = Instant::now();
-                    let result =
-                        process(&app2, no, &holding2, &snapshot, &client2, wav, style, &mut rec).await;
+                    let result = match output {
+                        Output::Text(style) => {
+                            process(&app2, no, &holding2, &snapshot, &client2, wav, style, &mut rec).await
+                        }
+                        Output::Dump => dump(&app2, no, &holding2, &snapshot, &wav, &mut rec).await,
+                    };
                     rec.total_ms = t0.elapsed().as_millis() as u64;
                     if let Err(e) = &result {
                         rec.outcome = "failed".into();
@@ -1200,58 +1254,96 @@ async fn process(
         LastDictation { text: text.clone(), ts: rec.ts.clone(), app: rec.target_app.as_ref().map(|a| a.name.clone()) },
     );
 
-    // The user may already be holding the hotkey for the next take: a paste now would be
-    // combined with the held key, so wait for the release.
-    while holding.load(Ordering::SeqCst) {
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
     let how = cfg.insert;
     let doing = match how {
         config::InsertMode::Paste => "Pasting…",
         config::InsertMode::Type => "Typing…",
     };
-    set_take_state(app, take_no, "processing", Some(doing.into()));
-    let to_paste = text.clone();
-    let mode = cfg.clipboard;
-    let paused = holding.clone();
-    let t2 = Instant::now();
-    // Where the focus is decides whether the text also stays on the clipboard: with no text field
-    // to paste into it would otherwise be lost. Still pasted either way: the check can be wrong,
-    // and some apps take a paste without a text field in focus.
-    let pasted = tokio::task::spawn_blocking(move || {
-        let focus = focus::current();
-        let keep = mode.keeps(focus);
-        inject::insert(&to_paste, how, keep, &paused).map(|put| (focus, put))
-    })
-    .await
-    .map_err(anyhow::Error::from)
-    .and_then(|r| r);
-    rec.output.paste_ms = t2.elapsed().as_millis() as u64;
-    let (focus, put) = match pasted {
-        Ok(p) => p,
-        Err(e) => {
-            rec.output.paste_error = Some(format!("{e:#}"));
-            return Err(e);
-        }
-    };
-    let kept = put.kept;
-    rec.output.pasted = true;
+    let (to_paste, mode, paused) = (text.clone(), cfg.clipboard, holding.clone());
+    let put = move |focus| inject::insert(&to_paste, how, mode.keeps(focus), &paused);
+    let (focus, inserted) = deliver(app, take_no, holding, doing, rec, put).await?;
+    let kept = inserted.kept;
     rec.output.typed = how == config::InsertMode::Type;
-    rec.output.focus = Some(focus.as_str().into());
     rec.output.on_clipboard = kept;
     rec.outcome = "pasted".into();
     log::info!(
         "total {:?} | {how:?} | focus {} | left on clipboard: {kept} | could not type: {}",
         t0.elapsed(),
         focus.as_str(),
-        put.left_out
+        inserted.left_out
     );
-    let note = match (put.left_out, kept && focus == focus::Focus::NoTextField) {
+    let note = match (inserted.left_out, kept && focus == focus::Focus::NoTextField) {
         (1.., _) => Some("Couldn't type it all: copied"),
         (0, true) => Some("Copied to clipboard"),
         (0, false) => None,
     };
     Ok(Some(Done { note }))
+}
+
+/// File dump mode: saves the recording as a WAV file and pastes the file itself, for a chat with
+/// a model that listens to audio. Nothing is transcribed or cleaned up.
+async fn dump(
+    app: &AppHandle,
+    take_no: u64,
+    holding: &AtomicBool,
+    cfg: &Config,
+    wav: &[u8],
+    rec: &mut history::Record,
+) -> anyhow::Result<Option<Done>> {
+    let file = dump::dir().and_then(|root| dump::save(&root, &rec.id, wav))?;
+    log::info!("file dump saved to {}", file.display());
+    rec.output.file = Some(file.display().to_string());
+    if cfg.insert == config::InsertMode::Type {
+        log::info!("remote desktop mode cannot type a file, so the file dump is pasted");
+    }
+    let mode = cfg.clipboard;
+    let put = move |focus| {
+        let keep = mode.keeps(focus);
+        inject::paste_file(&file, keep).map(|()| keep)
+    };
+    let (focus, kept) = deliver(app, take_no, holding, "Pasting the file…", rec, put).await?;
+    rec.output.on_clipboard = kept;
+    rec.outcome = "dumped".into();
+    log::info!("file dump pasted | focus {} | left on clipboard: {kept}", focus.as_str());
+    let note = (kept && focus == focus::Focus::NoTextField).then_some("Audio file copied");
+    Ok(Some(Done { note }))
+}
+
+/// Puts a take where the cursor is with `put`, once the hotkey is let go, and records how that
+/// went. `put` is told where the focus is, which decides whether the take also stays on the
+/// clipboard: with no text field to paste into it would otherwise be lost. It is still pasted
+/// either way: the check can be wrong, and some apps take a paste without a text field in focus.
+async fn deliver<T: Send + 'static>(
+    app: &AppHandle,
+    take_no: u64,
+    holding: &AtomicBool,
+    doing: &str,
+    rec: &mut history::Record,
+    put: impl FnOnce(focus::Focus) -> anyhow::Result<T> + Send + 'static,
+) -> anyhow::Result<(focus::Focus, T)> {
+    // The user may already be holding the hotkey for the next take: a paste now would be
+    // combined with the held key, so wait for the release.
+    while holding.load(Ordering::SeqCst) {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    set_take_state(app, take_no, "processing", Some(doing.into()));
+    let t = Instant::now();
+    let done = tokio::task::spawn_blocking(move || {
+        let focus = focus::current();
+        put(focus).map(|out| (focus, out))
+    })
+    .await
+    .map_err(anyhow::Error::from)
+    .and_then(|r| r);
+    rec.output.paste_ms = t.elapsed().as_millis() as u64;
+    match &done {
+        Ok((focus, _)) => {
+            rec.output.pasted = true;
+            rec.output.focus = Some(focus.as_str().into());
+        }
+        Err(e) => rec.output.paste_error = Some(format!("{e:#}")),
+    }
+    done
 }
 
 /// Why history upkeep was asked for, which decides how far it may go.
@@ -1427,6 +1519,16 @@ mod tests {
         // A monitor left of and above the primary pushes the parking spot further out.
         assert_eq!(park_origin([(0, 0), (-2560, -1440), (3840, 0)].into_iter()), (-6560, -5440));
         assert_eq!(park_origin(std::iter::empty()), (-4000, -4000));
+    }
+
+    #[test]
+    fn each_switch_press_goes_one_step_round_through_a_file_dump_and_back() {
+        use llm::Style::{Clean, Stfu};
+        let steps = |cfg: &Config| (0..4).map(|n| take_output(cfg, n)).collect::<Vec<_>>();
+        let mut cfg = Config::default();
+        assert_eq!(steps(&cfg), [Output::Text(Clean), Output::Text(Stfu), Output::Dump, Output::Text(Clean)]);
+        cfg.stfu.on = true;
+        assert_eq!(steps(&cfg), [Output::Text(Stfu), Output::Text(Clean), Output::Dump, Output::Text(Stfu)]);
     }
 
     #[test]

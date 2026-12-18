@@ -218,9 +218,19 @@ Default hotkey is Ctrl+Win (`["ControlLeft", "MetaLeft"]`). There are no permiss
 For when you ramble. Instead of keeping every word, the clean-up model keeps every point and cuts every wasted word: fillers, repetition, thinking out loud, empty hedging. It leads with the point or the request, turns three or more points into a bullet list, and writes as you, in the first person. Questions and requests in the ramble stay questions and requests; they are never answered.
 
 - **For every take:** tick **STFU mode** in the menu bar, or in Settings › STFU mode.
-- **For one take:** press the switch key while you hold the hotkey: **Option** on a Mac, **Alt** on Windows. The wave turns purple; press it again to switch back. With STFU mode on for every take, the switch key gives that one take plain clean-up instead. Change or turn off the key in Settings; it cannot be one of the hotkey's own keys.
+- **For one take:** press the switch key while you hold the hotkey: **Option** on a Mac, **Alt** on Windows. The wave turns purple. A second press makes the take a [file dump](#file-dump-mode) (pink), and a third goes back. With STFU mode on for every take, the first press gives that one take plain clean-up instead. Change or turn off the key in Settings; it cannot be one of the hotkey's own keys.
 
 Takes under 20 words are only cleaned up: there is nothing to cut, and a short question is what a model is most tempted to answer. Measured on real long takes with the default Groq model: 250 to 530 words came out at 70 to 150, in under 1.2 s. Neither style asks the model to copy the transcript back before its answer: on a long take that copy was most of the output, it made a 500-word take take 4 s, and Groq's free tier allows only 1,000 output tokens a minute. The check that the model did not answer you is looser here than for plain clean-up, because a summary drops most of your words. History marks STFU takes with a purple badge. Stored as `stfu: {on, key}` in the config file.
+
+## File dump mode
+
+For a chat with a model that listens to audio. Hold the hotkey and press the switch key twice (**Option** on a Mac, **Alt** on Windows): the wave turns pink. When you let go, stfu skips speech to text and clean-up, saves the recording as a WAV file and pastes the file itself into the app in front, as if you had copied it in Finder or Explorer. The model hears your voice, not a transcript of it.
+
+- The file is the take as stfu recorded it: 16 kHz mono WAV, about 1.9 MB a minute. It is named `stfu-<date>-<time>.wav` and kept in `dumps` next to the config file (`~/Library/Application Support/stfu/dumps/` on macOS, `%APPDATA%\stfu\dumps\` on Windows, `~/.config/stfu/dumps/` on Linux), readable by your user only. A chat may only read a pasted file when it uploads it, so the 20 newest stay and older ones are deleted as new ones arrive. Deleting a day or its recordings in History leaves this folder alone.
+- The app in front has to take a pasted file, as a browser chat's message box does. If nothing shows up, the file is still in the `dumps` folder.
+- The clipboard is handled as for a dictation (see [Behaviour details](#behaviour-details)): the previous text comes back unless the file should stay, and with no text field in focus the pill says "Audio file copied".
+- Remote desktop mode cannot type a file, so a file dump is always pasted, on the computer stfu runs on.
+- History lists file dumps with a pink badge and the file's path. Turn on "Keep the audio too" in History to keep a copy there as well.
 
 ## Remote desktop mode
 
@@ -310,6 +320,7 @@ Beyond that:
 | Pill appears but the wave is flat | Microphone missing or the wrong input device is selected in the OS |
 | Text is transcribed but nothing is pasted | Accessibility missing, or the target app refuses synthetic paste |
 | Nothing, or old text, is pasted into a remote desktop | The remote desktop does not pass the clipboard; switch on Remote desktop mode |
+| A file dump pastes nothing | The app in front does not take pasted files; the recording is in the `dumps` folder next to the config file |
 | "no speech-to-text API key" | No key saved yet, and Transcribe on this machine is set to Never; add a key in Settings and press Test, or pick another option |
 | "the speech model is not downloaded yet" | No key saved yet, and the built-in model is still downloading (Settings shows its progress) or its download failed; wait, press Download, or add a key |
 
