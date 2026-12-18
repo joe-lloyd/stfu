@@ -57,6 +57,7 @@
       .badge.failed { background: #3d1c1c; color: #ff8f8f; }
       .badge.warn { background: #3d331a; color: #ffd166; }
       .badge.stfu { background: #2e1f45; color: #c9a2ff; }
+      .badge.dump { background: #45192f; color: #ff9ccf; }
       .entry .text { margin: 8px 0 6px; white-space: pre-wrap; word-break: break-word; user-select: text; }
       .entry .text.muted { color: #7f7f8a; font-style: italic; }
       .entry .actions { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -262,7 +263,7 @@
         <label for="stfu-key">Switch one take</label>
         <select id="stfu-key"></select>
         <span class="status" id="stfu-status"></span>
-        <div class="hint">Ramble as long as you like; what gets pasted is just the point, in your own words, with several points as a bullet list. Press the switch key while you hold the hotkey to flip that one take (the wave turns purple for STFU); press it again to flip back. Takes under about 20 words are only cleaned up, because there is nothing to cut. Also in the menu bar as <b>STFU mode</b>. It needs the clean-up model below.</div>
+        <div class="hint">Ramble as long as you like; what gets pasted is just the point, in your own words, with several points as a bullet list. Press the switch key while you hold the hotkey to flip that one take (the wave turns purple for STFU). Press it a second time for a file dump (the wave turns pink): the recording itself is pasted as an audio file, for a chat with a model that listens to audio. A third press goes back. Takes under about 20 words are only cleaned up, because there is nothing to cut. Also in the menu bar as <b>STFU mode</b>. It needs the clean-up model below.</div>
       </section>
 
       <section id="remote-section">

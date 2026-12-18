@@ -129,6 +129,9 @@ pub struct Output {
     /// Typed key by key in remote desktop mode instead of pasted.
     #[serde(default)]
     pub typed: bool,
+    /// File dump mode: the audio file that was pasted instead of text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
 }
 
 pub fn dir() -> Result<PathBuf> {

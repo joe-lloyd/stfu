@@ -4,10 +4,18 @@ import { listen } from "@tauri-apps/api/event";
 type Phase = "idle" | "recording" | "processing" | "done" | "error";
 interface StateEvent { phase: Phase; message?: string }
 
+/** What a take becomes: plain clean-up, condensed (STFU), or the recording as a file (file dump). */
+const OUTPUTS = ["clean", "stfu", "dump"] as const;
+type Output = (typeof OUTPUTS)[number];
+
+function isOutput(value: unknown): value is Output {
+  return OUTPUTS.some((o) => o === value);
+}
+
 declare global {
   interface Window {
     /** Design/debug aid: drive the pill from the browser console or a preview without Tauri. */
-    __stfuDemo: (phase: Phase, message?: string, stfu?: boolean) => void;
+    __stfuDemo: (phase: Phase, message?: string, output?: Output) => void;
   }
 }
 
@@ -68,7 +76,7 @@ function parseLevel(payload: unknown): Level | null {
 /** The last levels, newest first: the centre pair's, then each pair's outwards. */
 const recent = new Array<number>(PAIRS).fill(0);
 let phase: Phase = "idle";
-let stfu = false;     // this take is condensed (STFU mode); set before "recording" and on each switch
+let output: Output = "clean";  // set before "recording" and on each press of the switch key
 let steps = 0;        // screen pixels in a full-height bar, which heights snap to; 0 until laid out
 let scales: string[] = [];        // the transform for each height in screen pixels, made once
 const shown = new Array<number>(PAIRS).fill(-1);  // each pair's height in screen pixels, -1 unset
@@ -155,7 +163,7 @@ function releaseBars() {
 function showMessage(p: Phase, message?: string) {
   const note = p === "done" && !!message;
   pill.className = note ? `${p} note` : p;
-  pill.classList.toggle("stfu", stfu);
+  showOutput();
   msg.textContent = p === "error" ? (message ?? "Something went wrong") : note ? message ?? "" : "";
 }
 
@@ -193,10 +201,17 @@ listen<unknown>("level", (e) => {
   if (level) onLevel(level);
 });
 
-// "stfu" or "clean": sent as a take starts and each time the switch key flips it.
-listen<string>("style", (e) => {
-  stfu = e.payload === "stfu";
-  pill.classList.toggle("stfu", stfu);
+/** Purple for an STFU take and pink for a file dump, while recording (index.html). */
+function showOutput() {
+  pill.classList.toggle("stfu", output === "stfu");
+  pill.classList.toggle("dump", output === "dump");
+}
+
+// Sent as a take starts and each time the switch key moves it on.
+listen<unknown>("style", (e) => {
+  if (!isOutput(e.payload)) return;
+  output = e.payload;
+  showOutput();
 });
 
 // Sent when the hotkey is released, also for takes dropped as too short or silent.
@@ -212,11 +227,11 @@ listen<StateEvent>("state", (e) => {
   enter(next, e.payload.message);
 });
 
-// window.__stfuDemo("recording" | "processing" | "done" | "error", message?, stfu?)
+// window.__stfuDemo("recording" | "processing" | "done" | "error", message?, "clean" | "stfu" | "dump"?)
 let demoTimer: number | undefined;
-window.__stfuDemo = (p, m, s) => {
+window.__stfuDemo = (p, m, o) => {
   if (demoTimer) { clearInterval(demoTimer); demoTimer = undefined; }
-  stfu = !!s;
+  output = o ?? "clean";
   enter(p, m);
   if (p === "recording") {
     // Syllables about four a second, rising at once and falling as loudness.rs lets them.

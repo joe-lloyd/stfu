@@ -1,8 +1,10 @@
 //! Puts text where the cursor is: clipboard + synthetic paste keystroke, then restores the
-//! clipboard unless the text should stay there. Remote desktop mode types it instead.
+//! clipboard unless the text should stay there. Remote desktop mode types it instead. A file
+//! dump pastes an audio file the same way.
 
 use crate::config::InsertMode;
 use anyhow::{Context, Result};
+use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::thread::sleep;
 use std::time::Duration;
@@ -31,9 +33,24 @@ pub fn insert(text: &str, how: InsertMode, keep_on_clipboard: bool, paused: &Ato
 }
 
 fn paste(text: &str, keep_on_clipboard: bool) -> Result<()> {
+    paste_with(|c| c.set_text(text.to_string()), keep_on_clipboard)
+}
+
+/// File dump mode: puts the file on the clipboard, as Copy in Finder or Explorer does, and
+/// pastes it. Remote desktop mode cannot type a file, so this always pastes.
+pub fn paste_file(path: &Path, keep_on_clipboard: bool) -> Result<()> {
+    paste_with(|c| c.set().file_list(&[path]), keep_on_clipboard)
+}
+
+/// Puts something on the clipboard with `put`, presses paste, then puts back the text that was
+/// there unless the new content should stay.
+fn paste_with(
+    put: impl FnOnce(&mut arboard::Clipboard) -> Result<(), arboard::Error>,
+    keep_on_clipboard: bool,
+) -> Result<()> {
     let mut clipboard = arboard::Clipboard::new().context("opening clipboard")?;
     let previous = clipboard.get_text().ok();
-    clipboard.set_text(text.to_string()).context("writing clipboard")?;
+    put(&mut clipboard).context("writing clipboard")?;
     sleep(Duration::from_millis(60));
 
     send_paste_keystroke()?;

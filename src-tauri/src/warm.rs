@@ -93,7 +93,7 @@ pub fn spawn_keeper(cfg: SharedConfig) {
             loop {
                 let snapshot = cfg.read().unwrap().clone();
                 if snapshot.warm == WarmMode::Always {
-                    warm(&client, &snapshot, crate::take_style(&snapshot, false)).await;
+                    warm(&client, &snapshot, crate::usual_style(&snapshot)).await;
                 }
                 let _ = tokio::time::timeout(REFRESH, nudged().notified()).await;
             }

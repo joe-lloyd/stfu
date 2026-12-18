@@ -21,7 +21,7 @@ interface Rec {
     enabled?: boolean; base_url?: string; model?: string; wire?: string; style?: string; duration_ms?: number;
     prompt?: string; reply?: string; cleaned?: string; error?: string; fell_back?: boolean;
   };
-  output?: { text?: string; pasted?: boolean; paste_ms?: number; paste_error?: string; focus?: string; on_clipboard?: boolean };
+  output?: { text?: string; pasted?: boolean; paste_ms?: number; paste_error?: string; focus?: string; on_clipboard?: boolean; file?: string };
   dictionary?: { from: string; to: string }[];
   total_ms?: number;
 }
@@ -112,8 +112,8 @@ function stage(parent: HTMLElement, title: string, lines: [string, string | unde
 
 function outcomeBadge(r: Rec): HTMLElement {
   const o = r.outcome || "unknown";
-  const label = { pasted: "pasted", no_speech: "no speech", empty_cleanup: "empty", failed: "failed" }[o] ?? o;
-  const cls = o === "pasted" ? (r.llm?.fell_back ? "warn" : "pasted") : o === "failed" ? "failed" : "";
+  const label = { pasted: "pasted", dumped: "file dump", no_speech: "no speech", empty_cleanup: "empty", failed: "failed" }[o] ?? o;
+  const cls = o === "pasted" ? (r.llm?.fell_back ? "warn" : "pasted") : { dumped: "dump", failed: "failed" }[o] ?? "";
   const b = el("span", `badge ${cls}`, r.llm?.fell_back && o === "pasted" ? "pasted raw" : label);
   if (r.llm?.fell_back) b.title = `Clean-up failed, the raw transcript was pasted: ${r.llm.error ?? ""}`;
   return b;
@@ -147,7 +147,8 @@ function card(r: Rec): HTMLElement {
   const output = r.output?.text || "";
   const raw = r.stt?.text || "";
   const shown = output || raw;
-  box.append(el("div", shown ? "text" : "text muted", shown || r.error || "(nothing transcribed)"));
+  const dumped = r.output?.file ? `Pasted as an audio file: ${r.output.file}` : "";
+  box.append(el("div", shown ? "text" : "text muted", shown || dumped || r.error || "(nothing transcribed)"));
 
   const actions = el("div", "actions");
   const button = (label: string, fn: (b: HTMLButtonElement) => void) => {
@@ -200,7 +201,7 @@ function card(r: Rec): HTMLElement {
       if (r.llm.prompt) stage(details, "3 · Sent to the model", [], r.llm.prompt);
       if (r.llm.reply) stage(details, "3 · Model reply", [], r.llm.reply);
       if (r.llm.cleaned) stage(details, "3 · Cleaned", [], r.llm.cleaned);
-    } else if (r.llm) {
+    } else if (r.llm && r.outcome !== "dumped") {
       stage(details, "3 · Clean-up", [["status", "off for this profile"]]);
     }
     if (r.dictionary?.length) {
@@ -213,6 +214,7 @@ function card(r: Rec): HTMLElement {
         ["into", r.target_app ? `${r.target_app.name}${r.target_app.bundle_id ? ` (${r.target_app.bundle_id})` : ""}` : undefined],
         ["pasted", r.output ? (r.output.pasted ? "yes" : "no") : undefined],
         ["focus", { text_field: "a text field", no_text_field: "no text field", unknown: "unknown (app does not say)" }[r.output?.focus ?? ""] ?? r.output?.focus],
+        ["audio file", r.output?.file],
         ["left on clipboard", r.output?.on_clipboard ? "yes" : undefined],
         ["took", secs(r.output?.paste_ms)],
         ["error", r.output?.paste_error ?? r.error],
