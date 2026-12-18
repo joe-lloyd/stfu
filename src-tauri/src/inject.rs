@@ -53,9 +53,9 @@ fn paste_with(
     put(&mut clipboard).context("writing clipboard")?;
     sleep(Duration::from_millis(60));
 
-    send_paste_keystroke()?;
+    let pasted = send_paste_keystroke();
     if keep_on_clipboard {
-        return Ok(());
+        return pasted;
     }
 
     // Give the target app time to read the clipboard before we put the old content back.
@@ -63,7 +63,7 @@ fn paste_with(
     if let Some(prev) = previous {
         let _ = clipboard.set_text(prev);
     }
-    Ok(())
+    pasted
 }
 
 /// macOS: post Cmd+V as raw CGEvents using the virtual keycode for V. This deliberately avoids

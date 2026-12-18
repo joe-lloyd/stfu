@@ -19,17 +19,19 @@ pub fn save(root: &Path, id: &str, wav: &[u8]) -> Result<PathBuf> {
     crate::history::create_private_dir(root)?;
     let path = root.join(format!("stfu-{id}.wav"));
     std::fs::write(&path, wav).with_context(|| format!("writing {}", path.display()))?;
-    prune(root, KEEP);
+    prune(root, &path);
     Ok(path)
 }
 
-/// Removes the oldest dumps beyond `keep`. Record ids start with the date and time, so the
-/// names sort oldest first.
-fn prune(root: &Path, keep: usize) {
+/// Removes the oldest dumps, so `KEEP` are left counting `new`, the one just written, which is
+/// never removed. Record ids start with the local date and time, so the names sort oldest first;
+/// a clock set back could sort `new` first, which is why it is left out by name.
+fn prune(root: &Path, new: &Path) {
     let Ok(entries) = std::fs::read_dir(root) else { return };
-    let mut dumps: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| is_dump(p)).collect();
+    let mut dumps: Vec<PathBuf> =
+        entries.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| is_dump(p) && p != new).collect();
     dumps.sort();
-    let extra = dumps.len().saturating_sub(keep);
+    let extra = dumps.len().saturating_sub(KEEP - 1);
     for old in &dumps[..extra] {
         if let Err(e) = std::fs::remove_file(old) {
             log::warn!("could not remove the old file dump {}: {e}", old.display());
@@ -65,6 +67,10 @@ mod tests {
         let mut expected = vec!["notes.txt".to_string()];
         expected.extend(ids[2..].iter().map(|id| format!("stfu-{id}.wav")));
         assert_eq!(left, expected, "the two oldest dumps went; the other file stayed");
+
+        let earlier = save(&root, "20261218-090000-000", b"RIFF").unwrap();
+        assert!(earlier.exists(), "a clock set back still keeps the new dump");
+        assert!(!root.join(format!("stfu-{}.wav", ids[2])).exists(), "the oldest other one went instead");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -119,6 +119,14 @@ function outcomeBadge(r: Rec): HTMLElement {
   return b;
 }
 
+/** A file dump's result: the file it pasted, or the file it saved and why the paste failed. */
+function dumpSummary(r: Rec): string {
+  const file = r.output?.file;
+  if (!file) return "";
+  if (r.output?.pasted) return `Pasted as an audio file: ${file}`;
+  return `Saved as ${file}, but not pasted: ${r.output?.paste_error ?? r.error ?? "unknown error"}`;
+}
+
 function card(r: Rec): HTMLElement {
   const box = el("div", "entry");
 
@@ -147,8 +155,7 @@ function card(r: Rec): HTMLElement {
   const output = r.output?.text || "";
   const raw = r.stt?.text || "";
   const shown = output || raw;
-  const dumped = r.output?.file ? `Pasted as an audio file: ${r.output.file}` : "";
-  box.append(el("div", shown ? "text" : "text muted", shown || dumped || r.error || "(nothing transcribed)"));
+  box.append(el("div", shown ? "text" : "text muted", shown || dumpSummary(r) || r.error || "(nothing transcribed)"));
 
   const actions = el("div", "actions");
   const button = (label: string, fn: (b: HTMLButtonElement) => void) => {

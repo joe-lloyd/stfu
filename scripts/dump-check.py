@@ -94,13 +94,18 @@ def history_records(config):
     return records
 
 
+def same_file(a, b):
+    """The clipboard holds the real path: /var is a link to /private/var on macOS."""
+    return a is not None and b is not None and os.path.realpath(a) == os.path.realpath(b)
+
+
 def check(name, ok, detail):
     print(f"{'PASS' if ok else 'FAIL'} {name}: {detail}")
     return ok
 
 
 def check_dump(log, config, take):
-    """The checks every file dump take must pass. Returns (all passed, the dumped file)."""
+    """The checks every file dump take must pass. Returns (all passed, the dumped file, its record)."""
     styles = re.findall(r"switch key: this take is (\w+)", log)
     results = [check("switch key", styles == ["stfu", "dump"], f"clean -> {' -> '.join(styles)}")]
     untouched = not re.search(r"\] (stt on |llm \d)", log)
@@ -109,7 +114,7 @@ def check_dump(log, config, take):
     dumps = glob.glob(os.path.join(config, "dumps", "stfu-*.wav"))
     results.append(check("one dump saved", len(dumps) == 1, ", ".join(os.path.basename(d) for d in dumps) or "none"))
     if len(dumps) != 1:
-        return False, None
+        return False, None, {}
     dumped = dumps[0]
     with wave.open(dumped) as w, wave.open(take) as t:
         seconds, spoken = w.getnframes() / w.getframerate(), t.getnframes() / t.getframerate()
@@ -126,7 +131,7 @@ def check_dump(log, config, take):
     results.append(check("history", recorded, f"outcome {rec.get('outcome')}, file {output.get('file')}"))
     pasted = f"file dump saved to {dumped}" in log and "file dump pasted" in log
     results.append(check("pasted", pasted, "the paste ran" if pasted else log[-1500:]))
-    return all(results), dumped
+    return all(results), dumped, rec
 
 
 def main():
@@ -153,18 +158,21 @@ def main():
             print("-- clipboard mode always: the file stays on the clipboard")
             set_clipboard_text(MARKER)
             log, config = run_take(tmp, "always", "always", take)
-            ok_always, dumped = check_dump(log, config, take)
+            ok_always, dumped, _ = check_dump(log, config, take)
             on_clipboard = clipboard_file()
-            # The clipboard holds the real path: /var is a link to /private/var on macOS.
-            same = dumped is not None and on_clipboard is not None and os.path.realpath(on_clipboard) == os.path.realpath(dumped)
-            ok_always &= check("file on the clipboard", same, f"{on_clipboard}")
+            ok_always &= check("file on the clipboard", same_file(on_clipboard, dumped), f"{on_clipboard}")
 
-            print("-- default clipboard mode: the old text comes back")
+            print("-- default clipboard mode: the old text comes back, unless no text field had focus")
             set_clipboard_text(MARKER)
             log, config = run_take(tmp, "default", "when_no_text_field", take)
-            ok_default, _ = check_dump(log, config, take)
-            back = clipboard_text()
-            ok_default &= check("clipboard text restored", back == MARKER, repr(back[:60]))
+            ok_default, dumped, rec = check_dump(log, config, take)
+            focus = rec.get("output", {}).get("focus")
+            if focus == "no_text_field":
+                on_clipboard = clipboard_file()
+                ok_default &= check("file left on the clipboard", same_file(on_clipboard, dumped), f"focus {focus}: {on_clipboard}")
+            else:
+                back = clipboard_text()
+                ok_default &= check("clipboard text restored", back == MARKER, f"focus {focus}: {back[:60]!r}")
     finally:
         set_clipboard_text(saved)
         if server:
