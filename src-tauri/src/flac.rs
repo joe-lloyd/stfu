@@ -41,7 +41,7 @@ pub fn parse_wav(wav: &[u8]) -> Result<Pcm> {
             ensure!(tag == 1 && bits == 16, "only 16-bit PCM is compressed (format {tag}, {bits} bits)");
             ensure!((1..=8).contains(&channels), "unsupported channel count {channels}");
             ensure!(rate > 0 && rate < 1 << 20, "unsupported sample rate {rate}");
-            let samples = body.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+            let samples = body.as_chunks().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
             return Ok(Pcm { rate, channels, samples });
         }
         at += 8 + len + (len & 1);
@@ -72,11 +72,6 @@ pub fn to_wav(pcm: &Pcm) -> Vec<u8> {
     out
 }
 
-/// WAV in, FLAC out.
-pub fn encode_wav(wav: &[u8]) -> Result<Vec<u8>> {
-    encode(&parse_wav(wav)?)
-}
-
 /// FLAC in, WAV out.
 pub fn decode_to_wav(flac: &[u8]) -> Result<Vec<u8>> {
     Ok(to_wav(&decode(flac)?))
@@ -85,7 +80,7 @@ pub fn decode_to_wav(flac: &[u8]) -> Result<Vec<u8>> {
 pub fn encode(pcm: &Pcm) -> Result<Vec<u8>> {
     let ch = pcm.channels as usize;
     ensure!((1..=8).contains(&ch), "unsupported channel count {ch}");
-    ensure!(pcm.samples.len() % ch == 0, "sample count is not a multiple of the channel count");
+    ensure!(pcm.samples.len().is_multiple_of(ch), "sample count is not a multiple of the channel count");
     let frames = pcm.samples.len() / ch;
     ensure!(frames >= 16, "too short to compress");
     let block = BLOCK.min(frames);
@@ -285,7 +280,7 @@ fn rice_param(sum: u64, len: usize) -> (u32, u64) {
 fn best_partitioning(residual: &[i32], n: usize, order: usize) -> (u32, Vec<u32>, u64) {
     let mut best: Option<(u32, Vec<u32>, u64)> = None;
     for p in 0..=MAX_PARTITION_ORDER {
-        if n % (1 << p) != 0 || (n >> p) <= order {
+        if !n.is_multiple_of(1 << p) || (n >> p) <= order {
             break;
         }
         let per = n >> p;
@@ -413,7 +408,7 @@ fn read_subframe(r: &mut BitReader, n: usize, out: &mut Vec<i32>) -> Result<()> 
             let escape = (1u64 << param_bits) - 1;
             let p = r.get(4)? as u32;
             let per = n >> p;
-            ensure!(n % (1 << p) == 0 && per >= order, "bad partition order");
+            ensure!(n.is_multiple_of(1 << p) && per >= order, "bad partition order");
             for i in 0..(1usize << p) {
                 let len = if i == 0 { per - order } else { per };
                 let k = r.get(param_bits)?;
@@ -579,7 +574,7 @@ impl<'a> BitReader<'a> {
     }
 
     fn skip_bytes(&mut self, n: usize) -> Result<()> {
-        ensure!(self.bit % 8 == 0 && self.byte_pos() + n <= self.data.len(), "FLAC data ends early");
+        ensure!(self.bit.is_multiple_of(8) && self.byte_pos() + n <= self.data.len(), "FLAC data ends early");
         self.bit += n * 8;
         Ok(())
     }
@@ -640,11 +635,11 @@ mod tests {
     #[test]
     fn wav_round_trip_is_byte_identical() {
         let wav = to_wav(&signal(20_000, 1));
-        let flac = encode_wav(&wav).unwrap();
+        let flac = encode(&parse_wav(&wav).unwrap()).unwrap();
         assert_eq!(decode_to_wav(&flac).unwrap(), wav);
         // And the recorder's own WAVs parse.
         let silent = crate::audio::silent_wav(0.5).unwrap();
-        assert_eq!(decode_to_wav(&encode_wav(&silent).unwrap()).unwrap(), silent);
+        assert_eq!(decode_to_wav(&encode(&parse_wav(&silent).unwrap()).unwrap()).unwrap(), silent);
     }
 
     #[test]
@@ -683,7 +678,7 @@ mod tests {
             .output()
             .unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-        let decoded: Vec<i16> = out.stdout.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+        let decoded: Vec<i16> = out.stdout.as_chunks().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
         assert_eq!(decoded, pcm.samples);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -703,7 +698,7 @@ fn real_recordings() {
             continue;
         }
         let wav = std::fs::read(e.path()).unwrap();
-        let flac = encode_wav(&wav).unwrap();
+        let flac = encode(&parse_wav(&wav).unwrap()).unwrap();
         assert_eq!(decode_to_wav(&flac).unwrap(), wav, "{}", e.path().display());
         wav_bytes += wav.len();
         flac_bytes += flac.len();

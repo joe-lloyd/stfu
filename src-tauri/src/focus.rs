@@ -24,10 +24,12 @@ impl Focus {
 }
 
 /// Roles that always take typed text.
+#[cfg(any(target_os = "macos", test))]
 const TEXT_ROLES: [&str; 4] = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"];
 
 /// Decides from what the focused element reports. Kept apart from the API calls so it can be
 /// tested. `role` is None when the app reported no focused element or did not answer.
+#[cfg(any(target_os = "macos", test))]
 pub fn classify(role: Option<&str>, value_settable: bool, has_text_range: bool, editable_ancestor: bool) -> Focus {
     let Some(role) = role else { return Focus::Unknown };
     if TEXT_ROLES.contains(&role) || (value_settable && has_text_range) || editable_ancestor {

@@ -227,7 +227,7 @@ mod tests {
         let timed = |label: &str, cfg: &Config| {
             let t = Instant::now();
             let out = rt.block_on(llm::cleanup(&client, cfg, take));
-            println!("{label}: {} ms -> {}", t.elapsed().as_millis(), out.map_or_else(|e| format!("ERROR {e:#}"), |o| o));
+            println!("{label}: {} ms -> {}", t.elapsed().as_millis(), out.unwrap_or_else(|e| format!("ERROR {e:#}")));
         };
 
         unload();

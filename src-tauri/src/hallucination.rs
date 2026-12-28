@@ -55,7 +55,6 @@ const QUIET: f32 = 0.012;
 /// A take with speech in it has at least this many strongly voiced 30 ms frames.
 const MIN_VOICED: usize = 3;
 
-const RATE: usize = 16_000;
 /// 30 ms frames.
 const FRAME: usize = 480;
 /// Pitch periods searched, in samples at 16 kHz: 400 Hz down to 60 Hz.
@@ -126,7 +125,7 @@ impl Voice {
     fn of(samples: &[f32]) -> Self {
         let mut voice = Voice::default();
         let mut frame = [0f32; FRAME];
-        for chunk in samples.chunks_exact(FRAME) {
+        for chunk in samples.as_chunks::<FRAME>().0 {
             let mean = chunk.iter().sum::<f32>() / FRAME as f32;
             for (f, s) in frame.iter_mut().zip(chunk) {
                 *f = s - mean;
@@ -167,6 +166,8 @@ fn periodicity(frame: &[f32]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const RATE: usize = 16_000;
 
     /// A WAV the way audio.rs writes takes: 16 kHz mono 16-bit.
     fn wav(samples: &[f32]) -> Vec<u8> {
