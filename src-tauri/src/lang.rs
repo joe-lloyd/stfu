@@ -126,6 +126,13 @@ mod tests {
     }
 
     #[test]
+    fn every_language_offered_gets_a_hint_of_its_own() {
+        let hints: std::collections::HashSet<String> = LANGUAGES.iter().map(|(code, _)| cleanup_hint(code)).collect();
+        assert_eq!(hints.len(), LANGUAGES.len());
+        assert!(!hints.contains(""));
+    }
+
+    #[test]
     fn hints_are_language_specific() {
         assert!(cleanup_hint("nl").contains("Nederlands"));
         assert!(cleanup_hint("nl").contains("IJsselmeer"));
