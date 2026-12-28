@@ -11,6 +11,7 @@
 //! JSON Lines because it is append-only (a crash mid-write loses at most the line being written,
 //! never the file), readable with any editor, and greppable or `jq`-able without the app.
 
+use crate::cleanup::{self, Goes, Rules};
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::io::Write;
@@ -490,40 +491,29 @@ pub fn plan(root: &Path, limits: Limits, today: &str) -> Plan {
 
 /// `plan` for days already measured, oldest first.
 fn plan_days(days: Vec<DaySize>, limits: Limits, today: &str) -> Plan {
-    let cutoff = |days: u32| {
+    let keep_from = |days: u32| {
         (days > 0)
             .then(|| chrono::NaiveDate::parse_from_str(today, "%Y-%m-%d").ok())
             .flatten()
             .and_then(|t| t.checked_sub_days(chrono::Days::new(days.into())))
             .map(|t| t.format("%Y-%m-%d").to_string())
     };
-    let (text_cutoff, audio_cutoff) = (cutoff(limits.text_days), cutoff(limits.audio_days));
-    let older = |day: &str, c: &Option<String>| c.as_deref().is_some_and(|c| day < c) && day != today;
+    let (text, audio) = (keep_from(limits.text_days), keep_from(limits.audio_days));
+    let rules = Rules { today, keep_text_from: text.as_deref(), keep_audio_from: audio.as_deref(), max_bytes: limits.max_bytes };
+    let sizes: Vec<(&str, u64)> = days.iter().map(|d| (d.day.as_str(), d.audio)).collect();
+    let goes = cleanup::decide(&sizes, &rules);
 
     let mut plan = Plan::default();
-    let mut remaining = Vec::new();
-    for DaySize { day, text, audio, .. } in days {
-        if older(&day, &text_cutoff) {
-            plan.frees_bytes += text + audio;
-            plan.expired_days.push(day);
-        } else if audio > 0 && older(&day, &audio_cutoff) {
-            plan.frees_bytes += audio;
-            plan.audio_days.push(day);
-        } else {
-            remaining.push((day, audio));
-        }
-    }
-
-    if limits.max_bytes > 0 {
-        let mut total: u64 = remaining.iter().map(|(_, audio)| audio).sum();
-        for (day, audio) in remaining {
-            if total <= limits.max_bytes {
-                break;
-            }
-            if audio > 0 && day != today {
-                total -= audio;
+    for (DaySize { day, text, audio, .. }, goes) in days.into_iter().zip(goes) {
+        match goes {
+            Goes::Nothing => {}
+            Goes::Recordings => {
                 plan.frees_bytes += audio;
                 plan.audio_days.push(day);
+            }
+            Goes::Everything => {
+                plan.frees_bytes += text + audio;
+                plan.expired_days.push(day);
             }
         }
     }
