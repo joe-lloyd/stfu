@@ -6,7 +6,7 @@ on:
   push:
     branches: ["main"]
   pull_request:
-    # Nothing here reaches the Rust build. web.yml checks the pages.
+    # Nothing here reaches the Rust build. web.yml checks the pages, proof.yml the proofs.
     paths-ignore:
       - "src/**"
       - "scripts/**"
@@ -24,6 +24,8 @@ on:
       - ".oxlintrc.json"
       - ".fallowrc.json"
       - ".github/workflows/web.yml"
+      - ".github/workflows/proof.yml"
+      - "src-tauri/proofs/**"
   # Pull requests start from the cache main saved, which is empty after a new Rust version or a week
   # without use. Rust releases on Thursdays, so Friday's run refills it before anyone waits for it.
   schedule:

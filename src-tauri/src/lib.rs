@@ -1,6 +1,7 @@
 mod audio;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod calls;
+mod cleanup;
 mod commands;
 mod config;
 mod dictionary;
