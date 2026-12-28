@@ -38,7 +38,7 @@ export function meetingOptions(current: MeetingConfig | undefined): MeetingConfi
 function tickedApps(): string[] {
   return Array.from($("mt-apps").querySelectorAll<HTMLInputElement>("input[data-id]"))
     .filter((b) => b.checked)
-    .map((b) => b.dataset.id!);
+    .map((b) => b.dataset["id"]!);
 }
 
 export async function showMeetings() {
@@ -90,7 +90,7 @@ function renderApps(apps: MeetingApp[]) {
       const box = document.createElement("input");
       box.type = "checkbox";
       box.checked = a.enabled;
-      box.dataset.id = a.id;
+      box.dataset["id"] = a.id;
       box.addEventListener("change", () => {
         saving = saving.then(saveApps);
       });

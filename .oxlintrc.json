@@ -1,0 +1,2628 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "typescript",
+    "unicorn",
+    "react",
+    "oxc",
+    "import",
+    "node"
+  ],
+  "jsPlugins": [
+    "./house-rules.mjs",
+    "eslint-plugin-sonarjs",
+    {
+      "name": "unicorn-js",
+      "specifier": "eslint-plugin-unicorn"
+    },
+    {
+      "name": "n-js",
+      "specifier": "eslint-plugin-n"
+    }
+  ],
+  "categories": {
+    "correctness": "error"
+  },
+  "env": {
+    "builtin": true,
+    "browser": true,
+    "es2026": true
+  },
+  "options": {
+    "typeAware": true,
+    "reportUnusedDisableDirectives": "error",
+    "denyWarnings": true
+  },
+  "ignorePatterns": [
+    "/dist",
+    "/build",
+    "/coverage",
+    "node_modules",
+    "/*.config.*",
+    "**/*.{js,mjs,cjs,jsx}"
+  ],
+  "rules": {
+    "max-lines": [
+      "error",
+      {
+        "max": 800,
+        "skipBlankLines": false,
+        "skipComments": false
+      }
+    ],
+    "max-lines-per-function": [
+      "error",
+      {
+        "max": 60,
+        "skipBlankLines": true,
+        "IIFEs": true
+      }
+    ],
+    "complexity": [
+      "error",
+      10
+    ],
+    "max-depth": [
+      "error",
+      3
+    ],
+    "max-nested-callbacks": [
+      "error",
+      3
+    ],
+    "max-params": [
+      "error",
+      3
+    ],
+    "max-statements": [
+      "error",
+      20
+    ],
+    "no-nested-ternary": "error",
+    "no-else-return": [
+      "error",
+      {
+        "allowElseIf": false
+      }
+    ],
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": [
+              "moment",
+              "dayjs",
+              "luxon"
+            ],
+            "message": "Use date-fns."
+          },
+          {
+            "group": [
+              "axios",
+              "got",
+              "ky",
+              "node-fetch",
+              "superagent",
+              "cross-fetch"
+            ],
+            "message": "Use fetch in src/boundary/."
+          },
+          {
+            "group": [
+              "lodash",
+              "lodash/*",
+              "lodash-es",
+              "underscore",
+              "ramda"
+            ],
+            "message": "Use the built-in array and object methods."
+          },
+          {
+            "group": [
+              "uuid",
+              "nanoid"
+            ],
+            "message": "Use crypto.randomUUID()."
+          },
+          {
+            "group": [
+              "classnames"
+            ],
+            "message": "Use clsx."
+          }
+        ]
+      }
+    ],
+    "house/no-comments": "error",
+    "house/layers": "error",
+    "house/module-index": "error",
+    "house/no-flag-parameters": "error",
+    "import/no-mutable-exports": "error",
+    "no-restricted-globals": [
+      "error",
+      {
+        "name": "fetch",
+        "message": "Call fetch only in src/boundary/, behind a schema."
+      }
+    ],
+    "no-restricted-properties": [
+      "error",
+      {
+        "object": "JSON",
+        "property": "parse",
+        "message": "Parse JSON only in src/boundary/, with a schema."
+      },
+      {
+        "property": "json",
+        "message": "Read response bodies only in src/boundary/, with a schema."
+      },
+      {
+        "object": "process",
+        "property": "env",
+        "message": "Read process.env only in src/boundary/, with a schema."
+      }
+    ],
+    "react/forbid-elements": [
+      "error",
+      {
+        "forbid": [
+          {
+            "element": "a",
+            "message": "Use the component from src/ui/ instead of the raw element."
+          },
+          {
+            "element": "button",
+            "message": "Use the component from src/ui/ instead of the raw element."
+          },
+          {
+            "element": "dialog",
+            "message": "Use the component from src/ui/ instead of the raw element."
+          },
+          {
+            "element": "input",
+            "message": "Use the component from src/ui/ instead of the raw element."
+          },
+          {
+            "element": "select",
+            "message": "Use the component from src/ui/ instead of the raw element."
+          },
+          {
+            "element": "textarea",
+            "message": "Use the component from src/ui/ instead of the raw element."
+          }
+        ]
+      }
+    ],
+    "constructor-super": "error",
+    "for-direction": "error",
+    "getter-return": "error",
+    "import/no-named-default": "error",
+    "logical-assignment-operators": "off",
+    "no-array-constructor": "error",
+    "no-async-promise-executor": "error",
+    "no-case-declarations": "error",
+    "no-class-assign": "error",
+    "no-compare-neg-zero": "error",
+    "no-cond-assign": "error",
+    "no-const-assign": "error",
+    "no-constant-binary-expression": "error",
+    "no-constant-condition": "error",
+    "no-control-regex": "error",
+    "no-debugger": "error",
+    "no-delete-var": "error",
+    "no-dupe-class-members": "error",
+    "no-dupe-else-if": "error",
+    "no-dupe-keys": "error",
+    "no-duplicate-case": "error",
+    "no-empty": "error",
+    "no-empty-character-class": "error",
+    "no-empty-function": "error",
+    "no-empty-pattern": "error",
+    "no-empty-static-block": "error",
+    "no-ex-assign": "error",
+    "no-extra-boolean-cast": "error",
+    "no-fallthrough": "error",
+    "no-func-assign": "error",
+    "no-global-assign": "error",
+    "no-implicit-coercion": [
+      "error",
+      {
+        "disallowTemplateShorthand": true
+      }
+    ],
+    "no-implied-eval": "off",
+    "no-import-assign": "error",
+    "no-invalid-regexp": "error",
+    "no-irregular-whitespace": "error",
+    "no-loss-of-precision": "error",
+    "no-misleading-character-class": "error",
+    "no-negated-condition": "off",
+    "no-new-native-nonconstructor": "error",
+    "no-nonoctal-decimal-escape": "error",
+    "no-obj-calls": "error",
+    "no-prototype-builtins": "error",
+    "no-redeclare": "error",
+    "no-regex-spaces": "error",
+    "no-self-assign": "error",
+    "no-setter-return": "error",
+    "no-shadow-restricted-names": "error",
+    "no-sparse-arrays": "error",
+    "no-this-before-super": "error",
+    "no-throw-literal": "off",
+    "no-unassigned-vars": "error",
+    "no-unexpected-multiline": "error",
+    "no-unreachable": "error",
+    "no-unsafe-finally": "error",
+    "no-unsafe-negation": "error",
+    "no-unsafe-optional-chaining": "error",
+    "no-unused-expressions": "error",
+    "no-unused-labels": "error",
+    "no-unused-private-class-members": "error",
+    "no-unused-vars": "error",
+    "no-useless-assignment": "error",
+    "no-useless-backreference": "error",
+    "no-useless-catch": "error",
+    "no-useless-concat": "error",
+    "no-useless-constructor": "error",
+    "no-useless-escape": "error",
+    "no-var": [
+      "error"
+    ],
+    "no-with": "error",
+    "node/no-exports-assign": "error",
+    "oxc/approx-constant": "error",
+    "oxc/bad-bitwise-operator": "error",
+    "oxc/bad-char-at-comparison": "error",
+    "oxc/bad-comparison-sequence": "error",
+    "oxc/double-comparisons": "error",
+    "oxc/erasing-op": "error",
+    "oxc/misrefactored-assign-op": "error",
+    "prefer-const": [
+      "error",
+      {
+        "destructuring": "any",
+        "ignoreReadBeforeAssign": false
+      }
+    ],
+    "prefer-promise-reject-errors": "off",
+    "prefer-rest-params": [
+      "error"
+    ],
+    "prefer-spread": [
+      "error"
+    ],
+    "preserve-caught-error": "error",
+    "react/error-boundaries": "error",
+    "react/exhaustive-deps": "warn",
+    "react/globals": "error",
+    "react/immutability": "error",
+    "react/incompatible-library": "warn",
+    "react/only-export-components": [
+      "error",
+      {
+        "allowConstantExport": true
+      }
+    ],
+    "react/preserve-manual-memoization": "error",
+    "react/purity": "error",
+    "react/refs": "error",
+    "react/rules-of-hooks": "error",
+    "react/set-state-in-effect": "error",
+    "react/set-state-in-render": "error",
+    "react/static-components": "error",
+    "react/unsupported-syntax": "warn",
+    "react/use-memo": "error",
+    "require-await": "off",
+    "require-yield": "error",
+    "typescript/adjacent-overload-signatures": "error",
+    "typescript/array-type": "error",
+    "typescript/await-thenable": "error",
+    "typescript/ban-ts-comment": [
+      "error",
+      {
+        "ts-expect-error": "allow-with-description"
+      }
+    ],
+    "typescript/ban-tslint-comment": "error",
+    "typescript/class-literal-property-style": "error",
+    "typescript/consistent-generic-constructors": "error",
+    "typescript/consistent-indexed-object-style": "error",
+    "typescript/consistent-type-assertions": [
+      "error",
+      {
+        "assertionStyle": "never"
+      }
+    ],
+    "typescript/consistent-type-definitions": "error",
+    "typescript/dot-notation": "error",
+    "typescript/no-array-delete": "error",
+    "typescript/no-base-to-string": "error",
+    "typescript/no-confusing-non-null-assertion": "error",
+    "typescript/no-confusing-void-expression": "error",
+    "typescript/no-deprecated": "error",
+    "typescript/no-duplicate-enum-values": "error",
+    "typescript/no-duplicate-type-constituents": "error",
+    "typescript/no-dynamic-delete": "error",
+    "typescript/no-empty-object-type": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-extra-non-null-assertion": "error",
+    "typescript/no-extraneous-class": "error",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-for-in-array": "error",
+    "typescript/no-generated-empty-object-type": "error",
+    "typescript/no-implied-eval": "error",
+    "typescript/no-inferrable-types": "error",
+    "typescript/no-invalid-void-type": "error",
+    "typescript/no-meaningless-void-operator": "error",
+    "typescript/no-misused-new": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/no-misused-spread": "error",
+    "typescript/no-mixed-enums": "error",
+    "typescript/no-namespace": "error",
+    "typescript/no-non-null-asserted-nullish-coalescing": "error",
+    "typescript/no-non-null-asserted-optional-chain": "error",
+    "typescript/no-non-null-assertion": "error",
+    "typescript/no-redundant-type-constituents": "error",
+    "typescript/no-require-imports": "error",
+    "typescript/no-this-alias": "error",
+    "typescript/no-unnecessary-boolean-literal-compare": "error",
+    "typescript/no-unnecessary-condition": "error",
+    "typescript/no-unnecessary-template-expression": "error",
+    "typescript/no-unnecessary-type-arguments": "error",
+    "typescript/no-unnecessary-type-assertion": "error",
+    "typescript/no-unnecessary-type-constraint": "error",
+    "typescript/no-unnecessary-type-conversion": "error",
+    "typescript/no-unnecessary-type-parameters": "error",
+    "typescript/no-unsafe-argument": "error",
+    "typescript/no-unsafe-assignment": "error",
+    "typescript/no-unsafe-call": "error",
+    "typescript/no-unsafe-class-instance-assignment": "error",
+    "typescript/no-unsafe-declaration-merging": "error",
+    "typescript/no-unsafe-enum-assignment": "error",
+    "typescript/no-unsafe-enum-comparison": "error",
+    "typescript/no-unsafe-function-type": "error",
+    "typescript/no-unsafe-member-access": "error",
+    "typescript/no-unsafe-return": "error",
+    "typescript/no-unsafe-unary-minus": "error",
+    "typescript/no-useless-default-assignment": "error",
+    "typescript/no-wrapper-object-types": "error",
+    "typescript/non-nullable-type-assertion-style": "error",
+    "typescript/only-throw-error": "error",
+    "typescript/prefer-as-const": "error",
+    "typescript/prefer-find": "error",
+    "typescript/prefer-for-of": "error",
+    "typescript/prefer-function-type": "error",
+    "typescript/prefer-includes": "error",
+    "typescript/prefer-literal-enum-member": "error",
+    "typescript/prefer-namespace-keyword": "error",
+    "typescript/prefer-nullish-coalescing": "error",
+    "typescript/prefer-optional-chain": "error",
+    "typescript/prefer-promise-reject-errors": "error",
+    "typescript/prefer-reduce-type-parameter": "error",
+    "typescript/prefer-regexp-exec": "error",
+    "typescript/prefer-return-this-type": "error",
+    "typescript/prefer-string-starts-ends-with": "error",
+    "typescript/related-getter-setter-pairs": "error",
+    "typescript/require-array-sort-compare": "error",
+    "typescript/require-await": "error",
+    "typescript/restrict-plus-operands": [
+      "error",
+      {
+        "allowAny": false,
+        "allowBoolean": false,
+        "allowNullish": false,
+        "allowNumberAndString": false,
+        "allowRegExp": false
+      }
+    ],
+    "typescript/restrict-template-expressions": [
+      "error",
+      {
+        "allowAny": false,
+        "allowBoolean": false,
+        "allowNever": false,
+        "allowNullish": false,
+        "allowNumber": false,
+        "allowRegExp": false
+      }
+    ],
+    "typescript/return-await": [
+      "error",
+      "error-handling-correctness-only"
+    ],
+    "typescript/switch-exhaustiveness-check": "error",
+    "typescript/triple-slash-reference": "error",
+    "typescript/unbound-method": "error",
+    "typescript/unified-signatures": "error",
+    "typescript/use-unknown-in-catch-callback-variable": "error",
+    "unicorn/catch-error-name": "error",
+    "unicorn/consistent-assert": "error",
+    "unicorn/consistent-date-clone": "error",
+    "unicorn/consistent-empty-array-spread": "error",
+    "unicorn/consistent-existence-index-check": "error",
+    "unicorn/consistent-function-scoping": "error",
+    "unicorn/consistent-template-literal-escape": "error",
+    "unicorn/custom-error-definition": "off",
+    "unicorn/empty-brace-spaces": "error",
+    "unicorn/error-message": "error",
+    "unicorn/escape-case": "error",
+    "unicorn/explicit-length-check": "error",
+    "unicorn/explicit-timer-delay": "error",
+    "unicorn/filename-case": "off",
+    "unicorn/import-style": "error",
+    "unicorn/max-nested-calls": "error",
+    "unicorn/new-for-builtins": "error",
+    "unicorn/no-abusive-eslint-disable": "error",
+    "unicorn/no-accessor-recursion": "error",
+    "unicorn/no-anonymous-default-export": "error",
+    "unicorn/no-array-callback-reference": "error",
+    "unicorn/no-array-fill-with-reference-type": "error",
+    "unicorn/no-array-method-this-argument": "error",
+    "unicorn/no-array-reduce": "error",
+    "unicorn/no-array-reverse": "error",
+    "unicorn/no-array-sort": "error",
+    "unicorn/no-await-expression-member": "error",
+    "unicorn/no-await-in-promise-methods": "error",
+    "unicorn/no-confusing-array-with": "error",
+    "unicorn/no-console-spaces": "error",
+    "unicorn/no-document-cookie": "error",
+    "unicorn/no-empty-file": "error",
+    "unicorn/no-immediate-mutation": "error",
+    "unicorn/no-instanceof-builtins": "error",
+    "unicorn/no-invalid-fetch-options": "error",
+    "unicorn/no-invalid-remove-event-listener": "error",
+    "unicorn/no-lonely-if": "error",
+    "unicorn/no-magic-array-flat-depth": "error",
+    "unicorn/no-negated-condition": "error",
+    "unicorn/no-negation-in-equality-check": "error",
+    "unicorn/no-nested-ternary": "off",
+    "unicorn/no-new-array": "error",
+    "unicorn/no-new-buffer": "error",
+    "unicorn/no-null": "off",
+    "unicorn/no-object-as-default-parameter": "error",
+    "unicorn/no-process-exit": "error",
+    "unicorn/no-single-promise-in-promise-methods": "error",
+    "unicorn/no-static-only-class": "error",
+    "unicorn/no-thenable": "error",
+    "unicorn/no-this-assignment": "error",
+    "unicorn/no-typeof-undefined": "error",
+    "unicorn/no-unnecessary-array-flat-depth": "error",
+    "unicorn/no-unnecessary-array-splice-count": "error",
+    "unicorn/no-unnecessary-await": "error",
+    "unicorn/no-unnecessary-slice-end": "error",
+    "unicorn/no-unreadable-array-destructuring": "error",
+    "unicorn/no-unreadable-iife": "error",
+    "unicorn/no-useless-collection-argument": "error",
+    "unicorn/no-useless-error-capture-stack-trace": "error",
+    "unicorn/no-useless-fallback-in-spread": "error",
+    "unicorn/no-useless-iterator-to-array": "error",
+    "unicorn/no-useless-length-check": "error",
+    "unicorn/no-useless-promise-resolve-reject": "error",
+    "unicorn/no-useless-spread": "error",
+    "unicorn/no-useless-switch-case": "error",
+    "unicorn/no-useless-undefined": "error",
+    "unicorn/no-zero-fractions": "error",
+    "unicorn/number-literal-case": "error",
+    "unicorn/numeric-separators-style": "error",
+    "unicorn/prefer-add-event-listener": "error",
+    "unicorn/prefer-array-find": "error",
+    "unicorn/prefer-array-flat": "error",
+    "unicorn/prefer-array-flat-map": "error",
+    "unicorn/prefer-array-index-of": "error",
+    "unicorn/prefer-array-some": "error",
+    "unicorn/prefer-at": "error",
+    "unicorn/prefer-bigint-literals": "error",
+    "unicorn/prefer-blob-reading-methods": "error",
+    "unicorn/prefer-class-fields": "error",
+    "unicorn/prefer-classlist-toggle": "error",
+    "unicorn/prefer-code-point": "error",
+    "unicorn/prefer-date-now": "error",
+    "unicorn/prefer-default-parameters": "error",
+    "unicorn/prefer-dom-node-append": "error",
+    "unicorn/prefer-dom-node-remove": "error",
+    "unicorn/prefer-dom-node-text-content": "error",
+    "unicorn/prefer-event-target": "error",
+    "unicorn/prefer-export-from": "error",
+    "unicorn/prefer-global-this": "error",
+    "unicorn/prefer-import-meta-properties": "off",
+    "unicorn/prefer-includes": "error",
+    "unicorn/prefer-keyboard-event-key": "error",
+    "unicorn/prefer-logical-operator-over-ternary": "error",
+    "unicorn/prefer-math-min-max": "error",
+    "unicorn/prefer-math-trunc": "error",
+    "unicorn/prefer-modern-dom-apis": "error",
+    "unicorn/prefer-modern-math-apis": "error",
+    "unicorn/prefer-module": "error",
+    "unicorn/prefer-native-coercion-functions": "error",
+    "unicorn/prefer-negative-index": "error",
+    "unicorn/prefer-node-protocol": "error",
+    "unicorn/prefer-number-coercion": "error",
+    "unicorn/prefer-number-properties": "error",
+    "unicorn/prefer-object-from-entries": "error",
+    "unicorn/prefer-optional-catch-binding": "error",
+    "unicorn/prefer-prototype-methods": "error",
+    "unicorn/prefer-query-selector": "error",
+    "unicorn/prefer-reflect-apply": "error",
+    "unicorn/prefer-regexp-test": "error",
+    "unicorn/prefer-response-static-json": "error",
+    "unicorn/prefer-set-has": "error",
+    "unicorn/prefer-set-size": "error",
+    "unicorn/prefer-single-call": "error",
+    "unicorn/prefer-spread": "error",
+    "unicorn/prefer-string-raw": "error",
+    "unicorn/prefer-string-replace-all": "error",
+    "unicorn/prefer-string-slice": "error",
+    "unicorn/prefer-string-starts-ends-with": "error",
+    "unicorn/prefer-string-trim-start-end": "error",
+    "unicorn/prefer-structured-clone": "error",
+    "unicorn/prefer-ternary": "error",
+    "unicorn/prefer-top-level-await": "error",
+    "unicorn/prefer-type-error": "error",
+    "unicorn/relative-url-style": "error",
+    "unicorn/require-array-join-separator": "error",
+    "unicorn/require-module-attributes": "error",
+    "unicorn/require-module-specifiers": "error",
+    "unicorn/require-number-to-fixed-digits-argument": "error",
+    "unicorn/require-post-message-target-origin": "off",
+    "unicorn/switch-case-braces": "error",
+    "unicorn/switch-case-break-position": "error",
+    "unicorn/text-encoding-identifier-case": "error",
+    "unicorn/throw-new-error": "error",
+    "use-isnan": "error",
+    "valid-typeof": "error",
+    "n-js/hashbang": [
+      "error"
+    ],
+    "n-js/no-deprecated-api": [
+      "error"
+    ],
+    "n-js/no-unpublished-import": [
+      "error"
+    ],
+    "n-js/no-unpublished-require": [
+      "error"
+    ],
+    "n-js/no-unsupported-features/es-builtins": [
+      "error"
+    ],
+    "n-js/no-unsupported-features/es-syntax": [
+      "error",
+      {
+        "ignores": [
+          "modules"
+        ]
+      }
+    ],
+    "n-js/no-unsupported-features/node-builtins": [
+      "error"
+    ],
+    "sonarjs/no-duplicate-string": [
+      "error",
+      {
+        "threshold": 3,
+        "ignoreStrings": "application/json"
+      }
+    ],
+    "sonarjs/no-duplicated-branches": [
+      "error"
+    ],
+    "sonarjs/no-identical-expressions": [
+      "error"
+    ],
+    "sonarjs/no-identical-functions": [
+      "error",
+      3
+    ],
+    "unicorn-js/better-dom-traversing": [
+      "error"
+    ],
+    "unicorn-js/class-reference-in-static-methods": [
+      "error",
+      {
+        "preferThis": true,
+        "preferSuper": true
+      }
+    ],
+    "unicorn-js/consistent-boolean-name": [
+      "error",
+      {
+        "checkVariables": "always",
+        "checkArguments": "always",
+        "checkFunctions": "always",
+        "checkMethods": "never",
+        "checkFields": "never",
+        "ignore": [],
+        "wrappers": {}
+      }
+    ],
+    "unicorn-js/consistent-class-member-order": [
+      "error",
+      {
+        "order": [
+          "static-field",
+          "static-block",
+          "static-method",
+          "private-field",
+          "public-field",
+          "constructor",
+          "private-method",
+          "public-method"
+        ]
+      }
+    ],
+    "unicorn-js/consistent-compound-words": [
+      "error",
+      {}
+    ],
+    "unicorn-js/consistent-conditional-object-spread": [
+      "error",
+      "logical"
+    ],
+    "unicorn-js/consistent-export-decorator-position": [
+      "error",
+      "above"
+    ],
+    "unicorn-js/consistent-json-file-read": [
+      "error",
+      "string"
+    ],
+    "unicorn-js/consistent-optional-chaining": [
+      "error"
+    ],
+    "unicorn-js/consistent-tuple-labels": [
+      "error"
+    ],
+    "unicorn-js/default-export-style": [
+      "error",
+      {
+        "functions": "inline",
+        "classes": "inline"
+      }
+    ],
+    "unicorn-js/dom-node-dataset": [
+      "error",
+      {
+        "preferAttributes": false
+      }
+    ],
+    "unicorn-js/expiring-todo-comments": [
+      "error",
+      {
+        "terms": [
+          "todo",
+          "fixme",
+          "xxx"
+        ],
+        "ignore": [],
+        "checkDates": false,
+        "checkDatesOnPullRequests": false,
+        "allowWarningComments": true
+      }
+    ],
+    "unicorn-js/isolated-functions": [
+      "error",
+      {
+        "functions": [
+          "makeSynchronous",
+          "workerize"
+        ],
+        "selectors": [],
+        "comments": [
+          "@isolated"
+        ],
+        "overrideGlobals": {}
+      }
+    ],
+    "unicorn-js/logical-assignment-operators": [
+      "error",
+      "always"
+    ],
+    "unicorn-js/no-array-concat-in-loop": [
+      "error"
+    ],
+    "unicorn-js/no-array-from-fill": [
+      "error"
+    ],
+    "unicorn-js/no-array-sort-for-min-max": [
+      "error"
+    ],
+    "unicorn-js/no-array-splice": [
+      "error"
+    ],
+    "unicorn-js/no-asterisk-prefix-in-documentation-comments": [
+      "error"
+    ],
+    "unicorn-js/no-async-iterator-callback": [
+      "error"
+    ],
+    "unicorn-js/no-blob-to-file": [
+      "error"
+    ],
+    "unicorn-js/no-break-in-nested-loop": [
+      "error",
+      {
+        "checkContinue": false
+      }
+    ],
+    "unicorn-js/no-canvas-to-image": [
+      "error"
+    ],
+    "unicorn-js/no-computed-property-existence-check": [
+      "error"
+    ],
+    "unicorn-js/no-conflicting-constraints": [
+      "error"
+    ],
+    "unicorn-js/no-confusing-array-splice": [
+      "error"
+    ],
+    "unicorn-js/no-declarations-before-early-exit": [
+      "error"
+    ],
+    "unicorn-js/no-duplicate-if-branches": [
+      "error"
+    ],
+    "unicorn-js/no-duplicate-logical-operands": [
+      "error"
+    ],
+    "unicorn-js/no-duplicate-loops": [
+      "error"
+    ],
+    "unicorn-js/no-duplicate-set-values": [
+      "error"
+    ],
+    "unicorn-js/no-error-property-assignment": [
+      "error"
+    ],
+    "unicorn-js/no-exports-in-scripts": [
+      "error"
+    ],
+    "unicorn-js/no-for-each": [
+      "error"
+    ],
+    "unicorn-js/no-for-loop": [
+      "error"
+    ],
+    "unicorn-js/no-global-object-property-assignment": [
+      "error"
+    ],
+    "unicorn-js/no-impossible-length-comparison": [
+      "error"
+    ],
+    "unicorn-js/no-incomplete-accessor-override": [
+      "error"
+    ],
+    "unicorn-js/no-incorrect-query-selector": [
+      "error"
+    ],
+    "unicorn-js/no-incorrect-template-string-interpolation": [
+      "error"
+    ],
+    "unicorn-js/no-ineffective-csp-directives": [
+      "error"
+    ],
+    "unicorn-js/no-invalid-boolean-attribute-value": [
+      "error"
+    ],
+    "unicorn-js/no-invalid-dom-token": [
+      "error"
+    ],
+    "unicorn-js/no-invalid-integrity": [
+      "error"
+    ],
+    "unicorn-js/no-invalid-intl-options": [
+      "error"
+    ],
+    "unicorn-js/no-invalid-property-descriptor": [
+      "error"
+    ],
+    "unicorn-js/no-invalid-response-options": [
+      "error"
+    ],
+    "unicorn-js/no-invalid-style-set-property": [
+      "error"
+    ],
+    "unicorn-js/no-invalid-temporal-arithmetic": [
+      "error"
+    ],
+    "unicorn-js/no-invalid-url-protocol-comparison": [
+      "error"
+    ],
+    "unicorn-js/no-invalid-well-known-symbol-methods": [
+      "error"
+    ],
+    "unicorn-js/no-late-current-target-access": [
+      "error"
+    ],
+    "unicorn-js/no-late-event-control": [
+      "error"
+    ],
+    "unicorn-js/no-leading-empty-lines": [
+      "error"
+    ],
+    "unicorn-js/no-loop-iterable-mutation": [
+      "error"
+    ],
+    "unicorn-js/no-mismatched-map-key": [
+      "error"
+    ],
+    "unicorn-js/no-multiple-promise-resolver-calls": [
+      "error"
+    ],
+    "unicorn-js/no-negated-array-predicate": [
+      "error"
+    ],
+    "unicorn-js/no-negated-comparison": [
+      "error",
+      {
+        "checkLogicalExpressions": false
+      }
+    ],
+    "unicorn-js/no-non-function-verb-prefix": [
+      "error",
+      {
+        "verbs": [
+          "get",
+          "set",
+          "unset",
+          "delete",
+          "add",
+          "remove",
+          "destroy",
+          "create"
+        ],
+        "ignore": []
+      }
+    ],
+    "unicorn-js/no-object-methods-with-collections": [
+      "error"
+    ],
+    "unicorn-js/no-optional-chaining-on-undeclared-variable": [
+      "error"
+    ],
+    "unicorn-js/no-prevent-default-in-passive-listener": [
+      "error"
+    ],
+    "unicorn-js/no-redundant-comparison": [
+      "error"
+    ],
+    "unicorn-js/no-return-array-push": [
+      "error"
+    ],
+    "unicorn-js/no-selector-as-dom-name": [
+      "error"
+    ],
+    "unicorn-js/no-shorthand-property-overrides": [
+      "error"
+    ],
+    "unicorn-js/no-subtraction-comparison": [
+      "error"
+    ],
+    "unicorn-js/no-this-outside-of-class": [
+      "error"
+    ],
+    "unicorn-js/no-top-level-assignment-in-function": [
+      "error"
+    ],
+    "unicorn-js/no-top-level-side-effects": [
+      "error",
+      {
+        "allow": {},
+        "checkUnknownCalls": false
+      }
+    ],
+    "unicorn-js/no-transition-all": [
+      "error"
+    ],
+    "unicorn-js/no-uncalled-method": [
+      "error"
+    ],
+    "unicorn-js/no-unnecessary-array-flat-map": [
+      "error"
+    ],
+    "unicorn-js/no-unnecessary-fetch-options": [
+      "error"
+    ],
+    "unicorn-js/no-unnecessary-global-this": [
+      "error"
+    ],
+    "unicorn-js/no-unnecessary-nested-ternary": [
+      "error"
+    ],
+    "unicorn-js/no-unnecessary-parameters": [
+      "error",
+      {
+        "minimumCallCount": 2
+      }
+    ],
+    "unicorn-js/no-unnecessary-polyfills": [
+      "error",
+      {}
+    ],
+    "unicorn-js/no-unnecessary-splice": [
+      "error"
+    ],
+    "unicorn-js/no-unnecessary-string-trim": [
+      "error"
+    ],
+    "unicorn-js/no-unreadable-for-of-expression": [
+      "error"
+    ],
+    "unicorn-js/no-unreadable-object-destructuring": [
+      "error"
+    ],
+    "unicorn-js/no-unsafe-buffer-conversion": [
+      "error"
+    ],
+    "unicorn-js/no-unsafe-json-serialization": [
+      "error"
+    ],
+    "unicorn-js/no-unsafe-property-key": [
+      "error"
+    ],
+    "unicorn-js/no-unsafe-sqlite-interpolation": [
+      "error"
+    ],
+    "unicorn-js/no-unsafe-string-replacement": [
+      "error"
+    ],
+    "unicorn-js/no-unused-builtin-method-return": [
+      "error"
+    ],
+    "unicorn-js/no-unused-iterator-helper": [
+      "error"
+    ],
+    "unicorn-js/no-url-in-search-params": [
+      "error"
+    ],
+    "unicorn-js/no-useless-boolean-cast": [
+      "error"
+    ],
+    "unicorn-js/no-useless-compound-assignment": [
+      "error"
+    ],
+    "unicorn-js/no-useless-continue": [
+      "error"
+    ],
+    "unicorn-js/no-useless-delete-check": [
+      "error"
+    ],
+    "unicorn-js/no-useless-else": [
+      "error"
+    ],
+    "unicorn-js/no-useless-logical-operand": [
+      "error"
+    ],
+    "unicorn-js/no-useless-override": [
+      "error"
+    ],
+    "unicorn-js/no-useless-re-export": [
+      "error"
+    ],
+    "unicorn-js/no-useless-recursion": [
+      "error"
+    ],
+    "unicorn-js/no-useless-set-construction": [
+      "error"
+    ],
+    "unicorn-js/no-using-resource-escape": [
+      "error"
+    ],
+    "unicorn-js/no-xor-as-exponentiation": [
+      "error"
+    ],
+    "unicorn-js/operator-assignment": [
+      "error",
+      "always"
+    ],
+    "unicorn-js/prefer-abort-signal-any": [
+      "error"
+    ],
+    "unicorn-js/prefer-abort-signal-timeout": [
+      "error"
+    ],
+    "unicorn-js/prefer-add-event-listener-options": [
+      "error"
+    ],
+    "unicorn-js/prefer-aggregate-error": [
+      "error"
+    ],
+    "unicorn-js/prefer-array-from-async": [
+      "error"
+    ],
+    "unicorn-js/prefer-array-from-map": [
+      "error"
+    ],
+    "unicorn-js/prefer-array-from-range": [
+      "error"
+    ],
+    "unicorn-js/prefer-array-iterable-methods": [
+      "error"
+    ],
+    "unicorn-js/prefer-array-last-methods": [
+      "error"
+    ],
+    "unicorn-js/prefer-array-slice": [
+      "error"
+    ],
+    "unicorn-js/prefer-await": [
+      "error"
+    ],
+    "unicorn-js/prefer-block-statement-over-iife": [
+      "error"
+    ],
+    "unicorn-js/prefer-boolean-return": [
+      "error"
+    ],
+    "unicorn-js/prefer-combined-guards": [
+      "error",
+      {
+        "checkCompoundConditions": false,
+        "checkMultiStatementBodies": false
+      }
+    ],
+    "unicorn-js/prefer-continue": [
+      "error",
+      {
+        "maximumStatements": 1,
+        "checkShortBodies": false
+      }
+    ],
+    "unicorn-js/prefer-direct-iteration": [
+      "error"
+    ],
+    "unicorn-js/prefer-dom-node-html-methods": [
+      "error",
+      {
+        "checkGetHTML": true,
+        "checkSetHTML": false
+      }
+    ],
+    "unicorn-js/prefer-dom-node-replace-children": [
+      "error"
+    ],
+    "unicorn-js/prefer-early-return": [
+      "error",
+      {
+        "maximumStatements": 1,
+        "checkShortBodies": false
+      }
+    ],
+    "unicorn-js/prefer-else-if": [
+      "error"
+    ],
+    "unicorn-js/prefer-escaped-irregular-whitespace": [
+      "error"
+    ],
+    "unicorn-js/prefer-flat-math-min-max": [
+      "error"
+    ],
+    "unicorn-js/prefer-get-or-insert-computed": [
+      "error"
+    ],
+    "unicorn-js/prefer-global-number-constants": [
+      "error"
+    ],
+    "unicorn-js/prefer-group-by": [
+      "error"
+    ],
+    "unicorn-js/prefer-has-check": [
+      "error"
+    ],
+    "unicorn-js/prefer-hoisting-branch-code": [
+      "error"
+    ],
+    "unicorn-js/prefer-https": [
+      "error",
+      {
+        "ignore": []
+      }
+    ],
+    "unicorn-js/prefer-identifier-import-export-specifiers": [
+      "error"
+    ],
+    "unicorn-js/prefer-includes-over-repeated-comparisons": [
+      "error",
+      {
+        "minimumComparisons": 3
+      }
+    ],
+    "unicorn-js/prefer-iterable-in-constructor": [
+      "error"
+    ],
+    "unicorn-js/prefer-iterator-helpers": [
+      "error"
+    ],
+    "unicorn-js/prefer-iterator-to-array": [
+      "error"
+    ],
+    "unicorn-js/prefer-iterator-to-array-at-end": [
+      "error"
+    ],
+    "unicorn-js/prefer-iterator-zip": [
+      "error"
+    ],
+    "unicorn-js/prefer-literal-ascii": [
+      "error"
+    ],
+    "unicorn-js/prefer-location-assign": [
+      "error"
+    ],
+    "unicorn-js/prefer-map-from-entries": [
+      "error"
+    ],
+    "unicorn-js/prefer-math-abs": [
+      "error"
+    ],
+    "unicorn-js/prefer-minimal-ternary": [
+      "error",
+      {
+        "checkVaryingBase": false,
+        "checkComputedMemberAccess": false
+      }
+    ],
+    "unicorn-js/prefer-number-is-safe-integer": [
+      "error"
+    ],
+    "unicorn-js/prefer-object-define-properties": [
+      "error"
+    ],
+    "unicorn-js/prefer-object-destructuring-defaults": [
+      "error"
+    ],
+    "unicorn-js/prefer-object-iterable-methods": [
+      "error"
+    ],
+    "unicorn-js/prefer-observer-apis": [
+      "error"
+    ],
+    "unicorn-js/prefer-options-parameter": [
+      "error",
+      {
+        "checkWithoutOptionsObject": false
+      }
+    ],
+    "unicorn-js/prefer-path2d": [
+      "error"
+    ],
+    "unicorn-js/prefer-private-class-fields": [
+      "error"
+    ],
+    "unicorn-js/prefer-promise-static-methods": [
+      "error"
+    ],
+    "unicorn-js/prefer-promise-try": [
+      "error"
+    ],
+    "unicorn-js/prefer-promise-with-resolvers": [
+      "error"
+    ],
+    "unicorn-js/prefer-queue-microtask": [
+      "error",
+      {
+        "checkSetImmediate": false,
+        "checkSetTimeout": false
+      }
+    ],
+    "unicorn-js/prefer-regexp-exec": [
+      "error"
+    ],
+    "unicorn-js/prefer-scoped-selector": [
+      "error"
+    ],
+    "unicorn-js/prefer-set-methods": [
+      "error"
+    ],
+    "unicorn-js/prefer-short-escape-sequences": [
+      "error"
+    ],
+    "unicorn-js/prefer-simple-condition-first": [
+      "error"
+    ],
+    "unicorn-js/prefer-simple-sort-comparator": [
+      "error"
+    ],
+    "unicorn-js/prefer-simplified-conditions": [
+      "error",
+      {
+        "negatedConditions": "simplify"
+      }
+    ],
+    "unicorn-js/prefer-single-array-predicate": [
+      "error"
+    ],
+    "unicorn-js/prefer-single-object-destructuring": [
+      "error"
+    ],
+    "unicorn-js/prefer-single-replace": [
+      "error"
+    ],
+    "unicorn-js/prefer-smaller-scope": [
+      "error",
+      {
+        "checkTypeAliases": true
+      }
+    ],
+    "unicorn-js/prefer-split-limit": [
+      "error"
+    ],
+    "unicorn-js/prefer-string-match-all": [
+      "error"
+    ],
+    "unicorn-js/prefer-string-pad-start-end": [
+      "error"
+    ],
+    "unicorn-js/prefer-string-repeat": [
+      "error",
+      {
+        "minimumRepetitions": 3
+      }
+    ],
+    "unicorn-js/prefer-switch": [
+      "error",
+      {
+        "minimumCases": 3,
+        "emptyDefaultCase": "no-default-comment"
+      }
+    ],
+    "unicorn-js/prefer-temporal-conversion": [
+      "error"
+    ],
+    "unicorn-js/prefer-then-catch": [
+      "error"
+    ],
+    "unicorn-js/prefer-toggle-attribute": [
+      "error"
+    ],
+    "unicorn-js/prefer-type-literal-last": [
+      "error"
+    ],
+    "unicorn-js/prefer-unary-minus": [
+      "error"
+    ],
+    "unicorn-js/prefer-unicode-code-point-escapes": [
+      "error"
+    ],
+    "unicorn-js/prefer-url-can-parse": [
+      "error"
+    ],
+    "unicorn-js/prefer-url-href": [
+      "error"
+    ],
+    "unicorn-js/prefer-url-search-parameters": [
+      "error"
+    ],
+    "unicorn-js/prefer-while-loop-condition": [
+      "error"
+    ],
+    "unicorn-js/require-css-escape": [
+      "error",
+      {
+        "checkAllSelectors": false
+      }
+    ],
+    "unicorn-js/require-passive-events": [
+      "error"
+    ],
+    "unicorn-js/require-spread-parentheses": [
+      "error"
+    ],
+    "unicorn-js/require-text-decoder-streaming": [
+      "error"
+    ],
+    "unicorn-js/single-line-block-comment-style": [
+      "error",
+      "multiline",
+      {
+        "ignore": []
+      }
+    ],
+    "unicorn-js/template-indent": [
+      "error",
+      {
+        "tags": [
+          "outdent",
+          "dedent",
+          "gql",
+          "sql",
+          "html",
+          "styled"
+        ],
+        "functions": [
+          "dedent",
+          "stripIndent"
+        ],
+        "selectors": [],
+        "comments": [
+          "HTML",
+          "indent"
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": [
+        "src/boundary/**"
+      ],
+      "rules": {
+        "no-restricted-globals": "off",
+        "no-restricted-properties": "off"
+      }
+    },
+    {
+      "files": [
+        "src/ui/**"
+      ],
+      "rules": {
+        "react/forbid-elements": "off"
+      }
+    },
+    {
+      "files": [
+        "**/*.test.ts",
+        "**/*.test.tsx"
+      ],
+      "plugins": [
+        "vitest"
+      ],
+      "rules": {
+        "vitest/no-restricted-matchers": [
+          "error",
+          {
+            "toMatchSnapshot": "Assert the values that matter.",
+            "toMatchInlineSnapshot": "Assert the values that matter.",
+            "toMatchFileSnapshot": "Assert the values that matter.",
+            "toBeTruthy": "Assert a concrete value.",
+            "toBeFalsy": "Assert a concrete value.",
+            "toBeDefined": "Assert a concrete value.",
+            "not.toBeDefined": "Assert a concrete value.",
+            "not.toThrow": "Assert the result instead."
+          }
+        ],
+        "vitest/no-restricted-vi-methods": [
+          "error",
+          {
+            "spyOn": "Assert the observable result instead of spying on a collaborator."
+          }
+        ],
+        "vitest/prefer-called-with": "error",
+        "vitest/no-conditional-in-test": "error",
+        "vitest/max-nested-describe": [
+          "error",
+          {
+            "max": 1
+          }
+        ],
+        "vitest/no-identical-title": "error",
+        "vitest/no-large-snapshots": [
+          "error",
+          {
+            "maxSize": 0,
+            "inlineMaxSize": 0
+          }
+        ],
+        "house/no-internal-mocks": "error",
+        "house/layers": "off",
+        "sonarjs/no-duplicate-string": "off"
+      }
+    }
+  ],
+  "globals": {
+    "AbortController": "readonly",
+    "AbortSignal": "readonly",
+    "AbsoluteOrientationSensor": "readonly",
+    "AbstractRange": "readonly",
+    "Accelerometer": "readonly",
+    "addEventListener": "readonly",
+    "ai": "readonly",
+    "AI": "readonly",
+    "AICreateMonitor": "readonly",
+    "AITextSession": "readonly",
+    "alert": "readonly",
+    "AnalyserNode": "readonly",
+    "Animation": "readonly",
+    "AnimationEffect": "readonly",
+    "AnimationEvent": "readonly",
+    "AnimationPlaybackEvent": "readonly",
+    "AnimationTimeline": "readonly",
+    "atob": "readonly",
+    "Attr": "readonly",
+    "Audio": "readonly",
+    "AudioBuffer": "readonly",
+    "AudioBufferSourceNode": "readonly",
+    "AudioContext": "readonly",
+    "AudioData": "readonly",
+    "AudioDecoder": "readonly",
+    "AudioDestinationNode": "readonly",
+    "AudioEncoder": "readonly",
+    "AudioListener": "readonly",
+    "AudioNode": "readonly",
+    "AudioParam": "readonly",
+    "AudioParamMap": "readonly",
+    "AudioPlaybackStats": "readonly",
+    "AudioProcessingEvent": "readonly",
+    "AudioScheduledSourceNode": "readonly",
+    "AudioSession": "readonly",
+    "AudioSinkInfo": "readonly",
+    "AudioWorklet": "readonly",
+    "AudioWorkletNode": "readonly",
+    "AuthenticatorAssertionResponse": "readonly",
+    "AuthenticatorAttestationResponse": "readonly",
+    "AuthenticatorResponse": "readonly",
+    "BackgroundFetchManager": "readonly",
+    "BackgroundFetchRecord": "readonly",
+    "BackgroundFetchRegistration": "readonly",
+    "BarcodeDetector": "readonly",
+    "BarProp": "readonly",
+    "BaseAudioContext": "readonly",
+    "BatteryManager": "readonly",
+    "BeforeUnloadEvent": "readonly",
+    "BiquadFilterNode": "readonly",
+    "Blob": "readonly",
+    "BlobEvent": "readonly",
+    "Bluetooth": "readonly",
+    "BluetoothCharacteristicProperties": "readonly",
+    "BluetoothDevice": "readonly",
+    "BluetoothRemoteGATTCharacteristic": "readonly",
+    "BluetoothRemoteGATTDescriptor": "readonly",
+    "BluetoothRemoteGATTServer": "readonly",
+    "BluetoothRemoteGATTService": "readonly",
+    "BluetoothUUID": "readonly",
+    "blur": "readonly",
+    "BroadcastChannel": "readonly",
+    "BrowserCaptureMediaStreamTrack": "readonly",
+    "btoa": "readonly",
+    "ByteLengthQueuingStrategy": "readonly",
+    "Cache": "readonly",
+    "caches": "readonly",
+    "CacheStorage": "readonly",
+    "cancelAnimationFrame": "readonly",
+    "cancelIdleCallback": "readonly",
+    "CanvasCaptureMediaStream": "readonly",
+    "CanvasCaptureMediaStreamTrack": "readonly",
+    "CanvasGradient": "readonly",
+    "CanvasPaintEvent": "readonly",
+    "CanvasPattern": "readonly",
+    "CanvasRenderingContext2D": "readonly",
+    "CaptureController": "readonly",
+    "CaretPosition": "readonly",
+    "CDATASection": "readonly",
+    "ChannelMergerNode": "readonly",
+    "ChannelSplitterNode": "readonly",
+    "ChapterInformation": "readonly",
+    "CharacterBoundsUpdateEvent": "readonly",
+    "CharacterData": "readonly",
+    "clearInterval": "readonly",
+    "clearTimeout": "readonly",
+    "clientInformation": "readonly",
+    "Clipboard": "readonly",
+    "ClipboardChangeEvent": "readonly",
+    "ClipboardEvent": "readonly",
+    "ClipboardItem": "readonly",
+    "close": "readonly",
+    "closed": "readonly",
+    "CloseEvent": "readonly",
+    "CloseWatcher": "readonly",
+    "CommandEvent": "readonly",
+    "Comment": "readonly",
+    "CompositionEvent": "readonly",
+    "CompressionStream": "readonly",
+    "confirm": "readonly",
+    "console": "readonly",
+    "ConstantSourceNode": "readonly",
+    "ContentVisibilityAutoStateChangeEvent": "readonly",
+    "ConvolverNode": "readonly",
+    "CookieChangeEvent": "readonly",
+    "CookieDeprecationLabel": "readonly",
+    "cookieStore": "readonly",
+    "CookieStore": "readonly",
+    "CookieStoreManager": "readonly",
+    "CountQueuingStrategy": "readonly",
+    "crashReport": "readonly",
+    "CrashReportContext": "readonly",
+    "createImageBitmap": "readonly",
+    "CreateMonitor": "readonly",
+    "Credential": "readonly",
+    "credentialless": "readonly",
+    "CredentialsContainer": "readonly",
+    "CropTarget": "readonly",
+    "crossOriginIsolated": "readonly",
+    "crypto": "readonly",
+    "Crypto": "readonly",
+    "CryptoKey": "readonly",
+    "CSPViolationReportBody": "readonly",
+    "CSS": "readonly",
+    "CSSAnimation": "readonly",
+    "CSSConditionRule": "readonly",
+    "CSSContainerRule": "readonly",
+    "CSSCounterStyleRule": "readonly",
+    "CSSFontFaceDescriptors": "readonly",
+    "CSSFontFaceRule": "readonly",
+    "CSSFontFeatureValuesRule": "readonly",
+    "CSSFontPaletteValuesRule": "readonly",
+    "CSSFunctionDeclarations": "readonly",
+    "CSSFunctionDescriptors": "readonly",
+    "CSSFunctionRule": "readonly",
+    "CSSGroupingRule": "readonly",
+    "CSSImageValue": "readonly",
+    "CSSImportRule": "readonly",
+    "CSSKeyframeRule": "readonly",
+    "CSSKeyframesRule": "readonly",
+    "CSSKeywordValue": "readonly",
+    "CSSLayerBlockRule": "readonly",
+    "CSSLayerStatementRule": "readonly",
+    "CSSMarginRule": "readonly",
+    "CSSMathClamp": "readonly",
+    "CSSMathInvert": "readonly",
+    "CSSMathMax": "readonly",
+    "CSSMathMin": "readonly",
+    "CSSMathNegate": "readonly",
+    "CSSMathProduct": "readonly",
+    "CSSMathSum": "readonly",
+    "CSSMathValue": "readonly",
+    "CSSMatrixComponent": "readonly",
+    "CSSMediaRule": "readonly",
+    "CSSNamespaceRule": "readonly",
+    "CSSNestedDeclarations": "readonly",
+    "CSSNumericArray": "readonly",
+    "CSSNumericValue": "readonly",
+    "CSSPageDescriptors": "readonly",
+    "CSSPageRule": "readonly",
+    "CSSPerspective": "readonly",
+    "CSSPositionTryDescriptors": "readonly",
+    "CSSPositionTryRule": "readonly",
+    "CSSPositionValue": "readonly",
+    "CSSPropertyRule": "readonly",
+    "CSSPseudoElement": "readonly",
+    "CSSRotate": "readonly",
+    "CSSRule": "readonly",
+    "CSSRuleList": "readonly",
+    "CSSScale": "readonly",
+    "CSSScopeRule": "readonly",
+    "CSSSkew": "readonly",
+    "CSSSkewX": "readonly",
+    "CSSSkewY": "readonly",
+    "CSSStartingStyleRule": "readonly",
+    "CSSStyleDeclaration": "readonly",
+    "CSSStyleProperties": "readonly",
+    "CSSStyleRule": "readonly",
+    "CSSStyleSheet": "readonly",
+    "CSSStyleValue": "readonly",
+    "CSSSupportsRule": "readonly",
+    "CSSTransformComponent": "readonly",
+    "CSSTransformValue": "readonly",
+    "CSSTransition": "readonly",
+    "CSSTranslate": "readonly",
+    "CSSUnitValue": "readonly",
+    "CSSUnparsedValue": "readonly",
+    "CSSVariableReferenceValue": "readonly",
+    "CSSViewTransitionRule": "readonly",
+    "CustomElementRegistry": "readonly",
+    "customElements": "readonly",
+    "CustomEvent": "readonly",
+    "CustomStateSet": "readonly",
+    "DataTransfer": "readonly",
+    "DataTransferItem": "readonly",
+    "DataTransferItemList": "readonly",
+    "DecompressionStream": "readonly",
+    "DelayNode": "readonly",
+    "DelegatedInkTrailPresenter": "readonly",
+    "DeviceMotionEvent": "readonly",
+    "DeviceMotionEventAcceleration": "readonly",
+    "DeviceMotionEventRotationRate": "readonly",
+    "DeviceOrientationEvent": "readonly",
+    "devicePixelRatio": "readonly",
+    "DevicePosture": "readonly",
+    "DigitalCredential": "readonly",
+    "dispatchEvent": "readonly",
+    "document": "readonly",
+    "Document": "readonly",
+    "DocumentFragment": "readonly",
+    "documentPictureInPicture": "readonly",
+    "DocumentPictureInPicture": "readonly",
+    "DocumentPictureInPictureEvent": "readonly",
+    "DocumentTimeline": "readonly",
+    "DocumentType": "readonly",
+    "DOMError": "readonly",
+    "DOMException": "readonly",
+    "DOMImplementation": "readonly",
+    "DOMMatrix": "readonly",
+    "DOMMatrixReadOnly": "readonly",
+    "DOMParser": "readonly",
+    "DOMPoint": "readonly",
+    "DOMPointReadOnly": "readonly",
+    "DOMQuad": "readonly",
+    "DOMRect": "readonly",
+    "DOMRectList": "readonly",
+    "DOMRectReadOnly": "readonly",
+    "DOMStringList": "readonly",
+    "DOMStringMap": "readonly",
+    "DOMTokenList": "readonly",
+    "DragEvent": "readonly",
+    "DynamicsCompressorNode": "readonly",
+    "EditContext": "readonly",
+    "Element": "readonly",
+    "ElementGeometryUpdateEvent": "readonly",
+    "ElementImage": "readonly",
+    "ElementInternals": "readonly",
+    "EncodedAudioChunk": "readonly",
+    "EncodedVideoChunk": "readonly",
+    "ErrorEvent": "readonly",
+    "event": "readonly",
+    "Event": "readonly",
+    "EventCounts": "readonly",
+    "EventSource": "readonly",
+    "EventTarget": "readonly",
+    "external": "readonly",
+    "External": "readonly",
+    "EyeDropper": "readonly",
+    "FeaturePolicy": "readonly",
+    "FederatedCredential": "readonly",
+    "fence": "readonly",
+    "Fence": "readonly",
+    "FencedFrameConfig": "readonly",
+    "fetch": "readonly",
+    "fetchLater": "readonly",
+    "FetchLaterResult": "readonly",
+    "File": "readonly",
+    "FileList": "readonly",
+    "FileReader": "readonly",
+    "FileSystem": "readonly",
+    "FileSystemDirectoryEntry": "readonly",
+    "FileSystemDirectoryHandle": "readonly",
+    "FileSystemDirectoryReader": "readonly",
+    "FileSystemEntry": "readonly",
+    "FileSystemFileEntry": "readonly",
+    "FileSystemFileHandle": "readonly",
+    "FileSystemHandle": "readonly",
+    "FileSystemObserver": "readonly",
+    "FileSystemWritableFileStream": "readonly",
+    "find": "readonly",
+    "focus": "readonly",
+    "FocusEvent": "readonly",
+    "FontData": "readonly",
+    "FontFace": "readonly",
+    "FontFaceSet": "readonly",
+    "FontFaceSetLoadEvent": "readonly",
+    "FormData": "readonly",
+    "FormDataEvent": "readonly",
+    "FragmentDirective": "readonly",
+    "frameElement": "readonly",
+    "frames": "readonly",
+    "GainNode": "readonly",
+    "Gamepad": "readonly",
+    "GamepadAxisMoveEvent": "readonly",
+    "GamepadButton": "readonly",
+    "GamepadButtonEvent": "readonly",
+    "GamepadEvent": "readonly",
+    "GamepadHapticActuator": "readonly",
+    "GamepadPose": "readonly",
+    "Geolocation": "readonly",
+    "GeolocationCoordinates": "readonly",
+    "GeolocationPosition": "readonly",
+    "GeolocationPositionError": "readonly",
+    "getComputedStyle": "readonly",
+    "getScreenDetails": "readonly",
+    "getSelection": "readonly",
+    "GPU": "readonly",
+    "GPUAdapter": "readonly",
+    "GPUAdapterInfo": "readonly",
+    "GPUBindGroup": "readonly",
+    "GPUBindGroupLayout": "readonly",
+    "GPUBuffer": "readonly",
+    "GPUBufferUsage": "readonly",
+    "GPUCanvasContext": "readonly",
+    "GPUColorWrite": "readonly",
+    "GPUCommandBuffer": "readonly",
+    "GPUCommandEncoder": "readonly",
+    "GPUCompilationInfo": "readonly",
+    "GPUCompilationMessage": "readonly",
+    "GPUComputePassEncoder": "readonly",
+    "GPUComputePipeline": "readonly",
+    "GPUDevice": "readonly",
+    "GPUDeviceLostInfo": "readonly",
+    "GPUError": "readonly",
+    "GPUExternalTexture": "readonly",
+    "GPUInternalError": "readonly",
+    "GPUMapMode": "readonly",
+    "GPUOutOfMemoryError": "readonly",
+    "GPUPipelineError": "readonly",
+    "GPUPipelineLayout": "readonly",
+    "GPUQuerySet": "readonly",
+    "GPUQueue": "readonly",
+    "GPURenderBundle": "readonly",
+    "GPURenderBundleEncoder": "readonly",
+    "GPURenderPassEncoder": "readonly",
+    "GPURenderPipeline": "readonly",
+    "GPUSampler": "readonly",
+    "GPUShaderModule": "readonly",
+    "GPUShaderStage": "readonly",
+    "GPUSupportedFeatures": "readonly",
+    "GPUSupportedLimits": "readonly",
+    "GPUTexture": "readonly",
+    "GPUTextureUsage": "readonly",
+    "GPUTextureView": "readonly",
+    "GPUUncapturedErrorEvent": "readonly",
+    "GPUValidationError": "readonly",
+    "GravitySensor": "readonly",
+    "Gyroscope": "readonly",
+    "HashChangeEvent": "readonly",
+    "Headers": "readonly",
+    "HID": "readonly",
+    "HIDConnectionEvent": "readonly",
+    "HIDDevice": "readonly",
+    "HIDInputReportEvent": "readonly",
+    "Highlight": "readonly",
+    "HighlightRegistry": "readonly",
+    "history": "readonly",
+    "History": "readonly",
+    "HTMLAllCollection": "readonly",
+    "HTMLAnchorElement": "readonly",
+    "HTMLAreaElement": "readonly",
+    "HTMLAudioElement": "readonly",
+    "HTMLBaseElement": "readonly",
+    "HTMLBodyElement": "readonly",
+    "HTMLBRElement": "readonly",
+    "HTMLButtonElement": "readonly",
+    "HTMLCameraElement": "readonly",
+    "HTMLCanvasElement": "readonly",
+    "HTMLCollection": "readonly",
+    "HTMLDataElement": "readonly",
+    "HTMLDataListElement": "readonly",
+    "HTMLDetailsElement": "readonly",
+    "HTMLDialogElement": "readonly",
+    "HTMLDirectoryElement": "readonly",
+    "HTMLDivElement": "readonly",
+    "HTMLDListElement": "readonly",
+    "HTMLDocument": "readonly",
+    "HTMLElement": "readonly",
+    "HTMLEmbedElement": "readonly",
+    "HTMLFencedFrameElement": "readonly",
+    "HTMLFieldSetElement": "readonly",
+    "HTMLFontElement": "readonly",
+    "HTMLFormControlsCollection": "readonly",
+    "HTMLFormElement": "readonly",
+    "HTMLFrameElement": "readonly",
+    "HTMLFrameSetElement": "readonly",
+    "HTMLGeolocationElement": "readonly",
+    "HTMLHeadElement": "readonly",
+    "HTMLHeadingElement": "readonly",
+    "HTMLHRElement": "readonly",
+    "HTMLHtmlElement": "readonly",
+    "HTMLIFrameElement": "readonly",
+    "HTMLImageElement": "readonly",
+    "HTMLInputElement": "readonly",
+    "HTMLInstallElement": "readonly",
+    "HTMLLabelElement": "readonly",
+    "HTMLLegendElement": "readonly",
+    "HTMLLIElement": "readonly",
+    "HTMLLinkElement": "readonly",
+    "HTMLMapElement": "readonly",
+    "HTMLMarqueeElement": "readonly",
+    "HTMLMediaElement": "readonly",
+    "HTMLMenuElement": "readonly",
+    "HTMLMetaElement": "readonly",
+    "HTMLMeterElement": "readonly",
+    "HTMLMicrophoneElement": "readonly",
+    "HTMLModElement": "readonly",
+    "HTMLObjectElement": "readonly",
+    "HTMLOListElement": "readonly",
+    "HTMLOptGroupElement": "readonly",
+    "HTMLOptionElement": "readonly",
+    "HTMLOptionsCollection": "readonly",
+    "HTMLOutputElement": "readonly",
+    "HTMLParagraphElement": "readonly",
+    "HTMLParamElement": "readonly",
+    "HTMLPictureElement": "readonly",
+    "HTMLPreElement": "readonly",
+    "HTMLProgressElement": "readonly",
+    "HTMLQuoteElement": "readonly",
+    "HTMLScriptElement": "readonly",
+    "HTMLSelectedContentElement": "readonly",
+    "HTMLSelectElement": "readonly",
+    "HTMLSlotElement": "readonly",
+    "HTMLSourceElement": "readonly",
+    "HTMLSpanElement": "readonly",
+    "HTMLStyleElement": "readonly",
+    "HTMLTableCaptionElement": "readonly",
+    "HTMLTableCellElement": "readonly",
+    "HTMLTableColElement": "readonly",
+    "HTMLTableElement": "readonly",
+    "HTMLTableRowElement": "readonly",
+    "HTMLTableSectionElement": "readonly",
+    "HTMLTemplateElement": "readonly",
+    "HTMLTextAreaElement": "readonly",
+    "HTMLTimeElement": "readonly",
+    "HTMLTitleElement": "readonly",
+    "HTMLTrackElement": "readonly",
+    "HTMLUListElement": "readonly",
+    "HTMLUnknownElement": "readonly",
+    "HTMLUserMediaElement": "readonly",
+    "HTMLVideoElement": "readonly",
+    "IDBCursor": "readonly",
+    "IDBCursorWithValue": "readonly",
+    "IDBDatabase": "readonly",
+    "IDBFactory": "readonly",
+    "IDBIndex": "readonly",
+    "IDBKeyRange": "readonly",
+    "IDBObjectStore": "readonly",
+    "IDBOpenDBRequest": "readonly",
+    "IDBRecord": "readonly",
+    "IDBRequest": "readonly",
+    "IDBTransaction": "readonly",
+    "IDBVersionChangeEvent": "readonly",
+    "IdentityCredential": "readonly",
+    "IdentityCredentialError": "readonly",
+    "IdentityProvider": "readonly",
+    "IdleDeadline": "readonly",
+    "IdleDetector": "readonly",
+    "IIRFilterNode": "readonly",
+    "Image": "readonly",
+    "ImageBitmap": "readonly",
+    "ImageBitmapRenderingContext": "readonly",
+    "ImageCapture": "readonly",
+    "ImageData": "readonly",
+    "ImageDecoder": "readonly",
+    "ImageTrack": "readonly",
+    "ImageTrackList": "readonly",
+    "indexedDB": "readonly",
+    "Ink": "readonly",
+    "innerHeight": "readonly",
+    "innerWidth": "readonly",
+    "InputDeviceCapabilities": "readonly",
+    "InputDeviceInfo": "readonly",
+    "InputEvent": "readonly",
+    "InstallResultEvent": "readonly",
+    "IntegrityViolationReportBody": "readonly",
+    "InteractionContentfulPaint": "readonly",
+    "InterestEvent": "readonly",
+    "IntersectionObserver": "readonly",
+    "IntersectionObserverEntry": "readonly",
+    "isSecureContext": "readonly",
+    "Keyboard": "readonly",
+    "KeyboardEvent": "readonly",
+    "KeyboardLayoutMap": "readonly",
+    "KeyframeEffect": "readonly",
+    "LanguageDetector": "readonly",
+    "LanguageModel": "readonly",
+    "LargestContentfulPaint": "readonly",
+    "LaunchParams": "readonly",
+    "launchQueue": "readonly",
+    "LaunchQueue": "readonly",
+    "LayoutShift": "readonly",
+    "LayoutShiftAttribution": "readonly",
+    "length": "readonly",
+    "LinearAccelerationSensor": "readonly",
+    "localStorage": "readonly",
+    "location": "writable",
+    "Location": "readonly",
+    "locationbar": "readonly",
+    "Lock": "readonly",
+    "LockManager": "readonly",
+    "matchMedia": "readonly",
+    "MathMLAnchorElement": "readonly",
+    "MathMLElement": "readonly",
+    "MediaCapabilities": "readonly",
+    "MediaCapabilitiesInfo": "readonly",
+    "MediaDeviceInfo": "readonly",
+    "MediaDevices": "readonly",
+    "MediaElementAudioSourceNode": "readonly",
+    "MediaEncryptedEvent": "readonly",
+    "MediaError": "readonly",
+    "MediaKeyError": "readonly",
+    "MediaKeyMessageEvent": "readonly",
+    "MediaKeys": "readonly",
+    "MediaKeySession": "readonly",
+    "MediaKeyStatusMap": "readonly",
+    "MediaKeySystemAccess": "readonly",
+    "MediaList": "readonly",
+    "MediaMetadata": "readonly",
+    "MediaQueryList": "readonly",
+    "MediaQueryListEvent": "readonly",
+    "MediaRecorder": "readonly",
+    "MediaRecorderErrorEvent": "readonly",
+    "MediaSession": "readonly",
+    "MediaSource": "readonly",
+    "MediaSourceHandle": "readonly",
+    "MediaStream": "readonly",
+    "MediaStreamAudioDestinationNode": "readonly",
+    "MediaStreamAudioSourceNode": "readonly",
+    "MediaStreamEvent": "readonly",
+    "MediaStreamTrack": "readonly",
+    "MediaStreamTrackAudioSourceNode": "readonly",
+    "MediaStreamTrackAudioStats": "readonly",
+    "MediaStreamTrackEvent": "readonly",
+    "MediaStreamTrackGenerator": "readonly",
+    "MediaStreamTrackProcessor": "readonly",
+    "MediaStreamTrackVideoStats": "readonly",
+    "menubar": "readonly",
+    "MessageChannel": "readonly",
+    "MessageEvent": "readonly",
+    "MessagePort": "readonly",
+    "MIDIAccess": "readonly",
+    "MIDIConnectionEvent": "readonly",
+    "MIDIInput": "readonly",
+    "MIDIInputMap": "readonly",
+    "MIDIMessageEvent": "readonly",
+    "MIDIOutput": "readonly",
+    "MIDIOutputMap": "readonly",
+    "MIDIPort": "readonly",
+    "MimeType": "readonly",
+    "MimeTypeArray": "readonly",
+    "model": "readonly",
+    "ModelContext": "readonly",
+    "ModelGenericSession": "readonly",
+    "ModelManager": "readonly",
+    "MouseEvent": "readonly",
+    "moveBy": "readonly",
+    "moveTo": "readonly",
+    "MutationEvent": "readonly",
+    "MutationObserver": "readonly",
+    "MutationRecord": "readonly",
+    "name": "readonly",
+    "NamedNodeMap": "readonly",
+    "NavigateEvent": "readonly",
+    "navigation": "readonly",
+    "Navigation": "readonly",
+    "NavigationActivation": "readonly",
+    "NavigationCurrentEntryChangeEvent": "readonly",
+    "NavigationDestination": "readonly",
+    "NavigationHistoryEntry": "readonly",
+    "NavigationPrecommitController": "readonly",
+    "NavigationPreloadManager": "readonly",
+    "NavigationTransition": "readonly",
+    "navigator": "readonly",
+    "Navigator": "readonly",
+    "NavigatorLogin": "readonly",
+    "NavigatorManagedData": "readonly",
+    "NavigatorUAData": "readonly",
+    "NetworkInformation": "readonly",
+    "Node": "readonly",
+    "NodeFilter": "readonly",
+    "NodeIterator": "readonly",
+    "NodeList": "readonly",
+    "NodeRange": "readonly",
+    "Notification": "readonly",
+    "NotifyPaintEvent": "readonly",
+    "NotRestoredReasonDetails": "readonly",
+    "NotRestoredReasons": "readonly",
+    "Observable": "readonly",
+    "OfflineAudioCompletionEvent": "readonly",
+    "OfflineAudioContext": "readonly",
+    "offscreenBuffering": "readonly",
+    "OffscreenCanvas": "readonly",
+    "OffscreenCanvasRenderingContext2D": "readonly",
+    "onabort": "writable",
+    "onafterprint": "writable",
+    "onanimationcancel": "writable",
+    "onanimationend": "writable",
+    "onanimationiteration": "writable",
+    "onanimationstart": "writable",
+    "onappinstalled": "writable",
+    "onauxclick": "writable",
+    "onbeforeinput": "writable",
+    "onbeforeinstallprompt": "writable",
+    "onbeforematch": "writable",
+    "onbeforeprint": "writable",
+    "onbeforetoggle": "writable",
+    "onbeforeunload": "writable",
+    "onbeforexrselect": "writable",
+    "onblur": "writable",
+    "oncancel": "writable",
+    "oncanplay": "writable",
+    "oncanplaythrough": "writable",
+    "onchange": "writable",
+    "onclick": "writable",
+    "onclose": "writable",
+    "oncommand": "writable",
+    "oncontentvisibilityautostatechange": "writable",
+    "oncontextlost": "writable",
+    "oncontextmenu": "writable",
+    "oncontextrestored": "writable",
+    "oncopy": "writable",
+    "oncuechange": "writable",
+    "oncut": "writable",
+    "ondblclick": "writable",
+    "ondevicemotion": "writable",
+    "ondeviceorientation": "writable",
+    "ondeviceorientationabsolute": "writable",
+    "ondrag": "writable",
+    "ondragend": "writable",
+    "ondragenter": "writable",
+    "ondragleave": "writable",
+    "ondragover": "writable",
+    "ondragstart": "writable",
+    "ondrop": "writable",
+    "ondurationchange": "writable",
+    "onemptied": "writable",
+    "onended": "writable",
+    "onerror": "writable",
+    "onfocus": "writable",
+    "onformdata": "writable",
+    "ongamepadconnected": "writable",
+    "ongamepaddisconnected": "writable",
+    "ongotpointercapture": "writable",
+    "onhashchange": "writable",
+    "oninput": "writable",
+    "oninstallresult": "writable",
+    "oninvalid": "writable",
+    "onkeydown": "writable",
+    "onkeypress": "writable",
+    "onkeyup": "writable",
+    "onlanguagechange": "writable",
+    "onload": "writable",
+    "onloadeddata": "writable",
+    "onloadedmetadata": "writable",
+    "onloadstart": "writable",
+    "onlostpointercapture": "writable",
+    "onmessage": "writable",
+    "onmessageerror": "writable",
+    "onmousedown": "writable",
+    "onmouseenter": "writable",
+    "onmouseleave": "writable",
+    "onmousemove": "writable",
+    "onmouseout": "writable",
+    "onmouseover": "writable",
+    "onmouseup": "writable",
+    "onmousewheel": "writable",
+    "onoffline": "writable",
+    "ononline": "writable",
+    "onpagehide": "writable",
+    "onpagereveal": "writable",
+    "onpageshow": "writable",
+    "onpageswap": "writable",
+    "onpaste": "writable",
+    "onpause": "writable",
+    "onplay": "writable",
+    "onplaying": "writable",
+    "onpointercancel": "writable",
+    "onpointerdown": "writable",
+    "onpointerenter": "writable",
+    "onpointerleave": "writable",
+    "onpointermove": "writable",
+    "onpointerout": "writable",
+    "onpointerover": "writable",
+    "onpointerrawupdate": "writable",
+    "onpointerup": "writable",
+    "onpopstate": "writable",
+    "onprogress": "writable",
+    "onratechange": "writable",
+    "onrejectionhandled": "writable",
+    "onreset": "writable",
+    "onresize": "writable",
+    "onscroll": "writable",
+    "onscrollend": "writable",
+    "onscrollsnapchange": "writable",
+    "onscrollsnapchanging": "writable",
+    "onsearch": "writable",
+    "onsecuritypolicyviolation": "writable",
+    "onseeked": "writable",
+    "onseeking": "writable",
+    "onselect": "writable",
+    "onselectionchange": "writable",
+    "onselectstart": "writable",
+    "onslotchange": "writable",
+    "onstalled": "writable",
+    "onstorage": "writable",
+    "onsubmit": "writable",
+    "onsuspend": "writable",
+    "ontimeupdate": "writable",
+    "ontoggle": "writable",
+    "ontransitioncancel": "writable",
+    "ontransitionend": "writable",
+    "ontransitionrun": "writable",
+    "ontransitionstart": "writable",
+    "onunhandledrejection": "writable",
+    "onunload": "writable",
+    "onvolumechange": "writable",
+    "onwaiting": "writable",
+    "onwheel": "writable",
+    "OpaqueRange": "readonly",
+    "open": "readonly",
+    "opener": "readonly",
+    "Option": "readonly",
+    "OrientationSensor": "readonly",
+    "origin": "readonly",
+    "Origin": "readonly",
+    "originAgentCluster": "readonly",
+    "OscillatorNode": "readonly",
+    "OTPCredential": "readonly",
+    "outerHeight": "readonly",
+    "outerWidth": "readonly",
+    "OverconstrainedError": "readonly",
+    "PageRevealEvent": "readonly",
+    "PageSwapEvent": "readonly",
+    "PageTransitionEvent": "readonly",
+    "pageXOffset": "readonly",
+    "pageYOffset": "readonly",
+    "PannerNode": "readonly",
+    "parent": "readonly",
+    "PasswordCredential": "readonly",
+    "Path2D": "readonly",
+    "PaymentAddress": "readonly",
+    "PaymentManager": "readonly",
+    "PaymentMethodChangeEvent": "readonly",
+    "PaymentRequest": "readonly",
+    "PaymentRequestUpdateEvent": "readonly",
+    "PaymentResponse": "readonly",
+    "performance": "readonly",
+    "Performance": "readonly",
+    "PerformanceElementTiming": "readonly",
+    "PerformanceEntry": "readonly",
+    "PerformanceEventTiming": "readonly",
+    "PerformanceLongAnimationFrameTiming": "readonly",
+    "PerformanceLongTaskTiming": "readonly",
+    "PerformanceMark": "readonly",
+    "PerformanceMarkConditional": "readonly",
+    "PerformanceMeasure": "readonly",
+    "PerformanceNavigation": "readonly",
+    "PerformanceNavigationTiming": "readonly",
+    "PerformanceObserver": "readonly",
+    "PerformanceObserverEntryList": "readonly",
+    "PerformancePaintTiming": "readonly",
+    "PerformanceResourceTiming": "readonly",
+    "PerformanceScriptTiming": "readonly",
+    "PerformanceServerTiming": "readonly",
+    "PerformanceSoftNavigation": "readonly",
+    "PerformanceTiming": "readonly",
+    "PerformanceTimingConfidence": "readonly",
+    "PeriodicSyncManager": "readonly",
+    "PeriodicWave": "readonly",
+    "Permissions": "readonly",
+    "PermissionsPolicy": "readonly",
+    "PermissionStatus": "readonly",
+    "PERSISTENT": "readonly",
+    "personalbar": "readonly",
+    "PictureInPictureEvent": "readonly",
+    "PictureInPictureWindow": "readonly",
+    "Plugin": "readonly",
+    "PluginArray": "readonly",
+    "PointerEvent": "readonly",
+    "PopStateEvent": "readonly",
+    "postMessage": "readonly",
+    "Presentation": "readonly",
+    "PresentationAvailability": "readonly",
+    "PresentationConnection": "readonly",
+    "PresentationConnectionAvailableEvent": "readonly",
+    "PresentationConnectionCloseEvent": "readonly",
+    "PresentationConnectionList": "readonly",
+    "PresentationReceiver": "readonly",
+    "PresentationRequest": "readonly",
+    "PressureObserver": "readonly",
+    "PressureRecord": "readonly",
+    "print": "readonly",
+    "ProcessingInstruction": "readonly",
+    "Profiler": "readonly",
+    "ProgressEvent": "readonly",
+    "PromiseRejectionEvent": "readonly",
+    "prompt": "readonly",
+    "ProtectedAudience": "readonly",
+    "PublicKeyCredential": "readonly",
+    "PushManager": "readonly",
+    "PushSubscription": "readonly",
+    "PushSubscriptionOptions": "readonly",
+    "queryLocalFonts": "readonly",
+    "queueMicrotask": "readonly",
+    "QuotaExceededError": "readonly",
+    "RadioNodeList": "readonly",
+    "Range": "readonly",
+    "ReadableByteStreamController": "readonly",
+    "ReadableStream": "readonly",
+    "ReadableStreamBYOBReader": "readonly",
+    "ReadableStreamBYOBRequest": "readonly",
+    "ReadableStreamDefaultController": "readonly",
+    "ReadableStreamDefaultReader": "readonly",
+    "RelativeOrientationSensor": "readonly",
+    "RemotePlayback": "readonly",
+    "removeEventListener": "readonly",
+    "ReportBody": "readonly",
+    "reportError": "readonly",
+    "ReportingObserver": "readonly",
+    "Request": "readonly",
+    "requestAnimationFrame": "readonly",
+    "requestIdleCallback": "readonly",
+    "requestResize": "readonly",
+    "resizeBy": "readonly",
+    "ResizeObserver": "readonly",
+    "ResizeObserverEntry": "readonly",
+    "ResizeObserverSize": "readonly",
+    "resizeTo": "readonly",
+    "Response": "readonly",
+    "RestrictionTarget": "readonly",
+    "RTCCertificate": "readonly",
+    "RTCDataChannel": "readonly",
+    "RTCDataChannelEvent": "readonly",
+    "RTCDtlsTransport": "readonly",
+    "RTCDTMFSender": "readonly",
+    "RTCDTMFToneChangeEvent": "readonly",
+    "RTCEncodedAudioFrame": "readonly",
+    "RTCEncodedVideoFrame": "readonly",
+    "RTCError": "readonly",
+    "RTCErrorEvent": "readonly",
+    "RTCIceCandidate": "readonly",
+    "RTCIceCandidatePair": "readonly",
+    "RTCIceTransport": "readonly",
+    "RTCPeerConnection": "readonly",
+    "RTCPeerConnectionIceErrorEvent": "readonly",
+    "RTCPeerConnectionIceEvent": "readonly",
+    "RTCRtpReceiver": "readonly",
+    "RTCRtpScriptTransform": "readonly",
+    "RTCRtpSender": "readonly",
+    "RTCRtpTransceiver": "readonly",
+    "RTCSctpTransport": "readonly",
+    "RTCSessionDescription": "readonly",
+    "RTCStatsReport": "readonly",
+    "RTCTrackEvent": "readonly",
+    "Sanitizer": "readonly",
+    "scheduler": "readonly",
+    "Scheduler": "readonly",
+    "Scheduling": "readonly",
+    "screen": "readonly",
+    "Screen": "readonly",
+    "ScreenDetailed": "readonly",
+    "ScreenDetails": "readonly",
+    "screenLeft": "readonly",
+    "ScreenOrientation": "readonly",
+    "screenTop": "readonly",
+    "screenX": "readonly",
+    "screenY": "readonly",
+    "ScriptProcessorNode": "readonly",
+    "scroll": "readonly",
+    "scrollbars": "readonly",
+    "scrollBy": "readonly",
+    "ScrollTimeline": "readonly",
+    "scrollTo": "readonly",
+    "scrollX": "readonly",
+    "scrollY": "readonly",
+    "SecurityPolicyViolationEvent": "readonly",
+    "Selection": "readonly",
+    "self": "readonly",
+    "Sensor": "readonly",
+    "SensorErrorEvent": "readonly",
+    "Serial": "readonly",
+    "SerialPort": "readonly",
+    "ServiceWorker": "readonly",
+    "ServiceWorkerContainer": "readonly",
+    "ServiceWorkerRegistration": "readonly",
+    "sessionStorage": "readonly",
+    "setInterval": "readonly",
+    "setTimeout": "readonly",
+    "ShadowRoot": "readonly",
+    "sharedStorage": "readonly",
+    "SharedStorage": "readonly",
+    "SharedStorageAppendMethod": "readonly",
+    "SharedStorageClearMethod": "readonly",
+    "SharedStorageDeleteMethod": "readonly",
+    "SharedStorageModifierMethod": "readonly",
+    "SharedStorageSetMethod": "readonly",
+    "SharedStorageWorklet": "readonly",
+    "SharedWorker": "readonly",
+    "showDirectoryPicker": "readonly",
+    "showOpenFilePicker": "readonly",
+    "showSaveFilePicker": "readonly",
+    "SnapEvent": "readonly",
+    "SourceBuffer": "readonly",
+    "SourceBufferList": "readonly",
+    "SpeechGrammar": "readonly",
+    "SpeechGrammarList": "readonly",
+    "SpeechRecognition": "readonly",
+    "SpeechRecognitionAlternative": "readonly",
+    "SpeechRecognitionErrorEvent": "readonly",
+    "SpeechRecognitionEvent": "readonly",
+    "SpeechRecognitionPhrase": "readonly",
+    "SpeechRecognitionResult": "readonly",
+    "SpeechRecognitionResultList": "readonly",
+    "speechSynthesis": "readonly",
+    "SpeechSynthesis": "readonly",
+    "SpeechSynthesisErrorEvent": "readonly",
+    "SpeechSynthesisEvent": "readonly",
+    "SpeechSynthesisUtterance": "readonly",
+    "SpeechSynthesisVoice": "readonly",
+    "StaticRange": "readonly",
+    "status": "readonly",
+    "statusbar": "readonly",
+    "StereoPannerNode": "readonly",
+    "stop": "readonly",
+    "Storage": "readonly",
+    "StorageBucket": "readonly",
+    "StorageBucketManager": "readonly",
+    "StorageEvent": "readonly",
+    "StorageManager": "readonly",
+    "structuredClone": "readonly",
+    "styleMedia": "readonly",
+    "StylePropertyMap": "readonly",
+    "StylePropertyMapReadOnly": "readonly",
+    "StyleSheet": "readonly",
+    "StyleSheetList": "readonly",
+    "SubmitEvent": "readonly",
+    "Subscriber": "readonly",
+    "SubtleCrypto": "readonly",
+    "Summarizer": "readonly",
+    "SVGAElement": "readonly",
+    "SVGAngle": "readonly",
+    "SVGAnimatedAngle": "readonly",
+    "SVGAnimatedBoolean": "readonly",
+    "SVGAnimatedEnumeration": "readonly",
+    "SVGAnimatedInteger": "readonly",
+    "SVGAnimatedLength": "readonly",
+    "SVGAnimatedLengthList": "readonly",
+    "SVGAnimatedNumber": "readonly",
+    "SVGAnimatedNumberList": "readonly",
+    "SVGAnimatedPreserveAspectRatio": "readonly",
+    "SVGAnimatedRect": "readonly",
+    "SVGAnimatedString": "readonly",
+    "SVGAnimatedTransformList": "readonly",
+    "SVGAnimateElement": "readonly",
+    "SVGAnimateMotionElement": "readonly",
+    "SVGAnimateTransformElement": "readonly",
+    "SVGAnimationElement": "readonly",
+    "SVGCircleElement": "readonly",
+    "SVGClipPathElement": "readonly",
+    "SVGComponentTransferFunctionElement": "readonly",
+    "SVGDefsElement": "readonly",
+    "SVGDescElement": "readonly",
+    "SVGElement": "readonly",
+    "SVGEllipseElement": "readonly",
+    "SVGFEBlendElement": "readonly",
+    "SVGFEColorMatrixElement": "readonly",
+    "SVGFEComponentTransferElement": "readonly",
+    "SVGFECompositeElement": "readonly",
+    "SVGFEConvolveMatrixElement": "readonly",
+    "SVGFEDiffuseLightingElement": "readonly",
+    "SVGFEDisplacementMapElement": "readonly",
+    "SVGFEDistantLightElement": "readonly",
+    "SVGFEDropShadowElement": "readonly",
+    "SVGFEFloodElement": "readonly",
+    "SVGFEFuncAElement": "readonly",
+    "SVGFEFuncBElement": "readonly",
+    "SVGFEFuncGElement": "readonly",
+    "SVGFEFuncRElement": "readonly",
+    "SVGFEGaussianBlurElement": "readonly",
+    "SVGFEImageElement": "readonly",
+    "SVGFEMergeElement": "readonly",
+    "SVGFEMergeNodeElement": "readonly",
+    "SVGFEMorphologyElement": "readonly",
+    "SVGFEOffsetElement": "readonly",
+    "SVGFEPointLightElement": "readonly",
+    "SVGFESpecularLightingElement": "readonly",
+    "SVGFESpotLightElement": "readonly",
+    "SVGFETileElement": "readonly",
+    "SVGFETurbulenceElement": "readonly",
+    "SVGFilterElement": "readonly",
+    "SVGForeignObjectElement": "readonly",
+    "SVGGElement": "readonly",
+    "SVGGeometryElement": "readonly",
+    "SVGGradientElement": "readonly",
+    "SVGGraphicsElement": "readonly",
+    "SVGImageElement": "readonly",
+    "SVGLength": "readonly",
+    "SVGLengthList": "readonly",
+    "SVGLinearGradientElement": "readonly",
+    "SVGLineElement": "readonly",
+    "SVGMarkerElement": "readonly",
+    "SVGMaskElement": "readonly",
+    "SVGMatrix": "readonly",
+    "SVGMetadataElement": "readonly",
+    "SVGMPathElement": "readonly",
+    "SVGNumber": "readonly",
+    "SVGNumberList": "readonly",
+    "SVGPathElement": "readonly",
+    "SVGPatternElement": "readonly",
+    "SVGPoint": "readonly",
+    "SVGPointList": "readonly",
+    "SVGPolygonElement": "readonly",
+    "SVGPolylineElement": "readonly",
+    "SVGPreserveAspectRatio": "readonly",
+    "SVGRadialGradientElement": "readonly",
+    "SVGRect": "readonly",
+    "SVGRectElement": "readonly",
+    "SVGScriptElement": "readonly",
+    "SVGSetElement": "readonly",
+    "SVGStopElement": "readonly",
+    "SVGStringList": "readonly",
+    "SVGStyleElement": "readonly",
+    "SVGSVGElement": "readonly",
+    "SVGSwitchElement": "readonly",
+    "SVGSymbolElement": "readonly",
+    "SVGTextContentElement": "readonly",
+    "SVGTextElement": "readonly",
+    "SVGTextPathElement": "readonly",
+    "SVGTextPositioningElement": "readonly",
+    "SVGTitleElement": "readonly",
+    "SVGTransform": "readonly",
+    "SVGTransformList": "readonly",
+    "SVGTSpanElement": "readonly",
+    "SVGUnitTypes": "readonly",
+    "SVGUseElement": "readonly",
+    "SVGViewElement": "readonly",
+    "SyncManager": "readonly",
+    "TaskAttributionTiming": "readonly",
+    "TaskController": "readonly",
+    "TaskPriorityChangeEvent": "readonly",
+    "TaskSignal": "readonly",
+    "Temporal": "readonly",
+    "TEMPORARY": "readonly",
+    "Text": "readonly",
+    "TextDecoder": "readonly",
+    "TextDecoderStream": "readonly",
+    "TextEncoder": "readonly",
+    "TextEncoderStream": "readonly",
+    "TextEvent": "readonly",
+    "TextFormat": "readonly",
+    "TextFormatUpdateEvent": "readonly",
+    "TextMetrics": "readonly",
+    "TextTrack": "readonly",
+    "TextTrackCue": "readonly",
+    "TextTrackCueList": "readonly",
+    "TextTrackList": "readonly",
+    "TextUpdateEvent": "readonly",
+    "TimeEvent": "readonly",
+    "TimelineTrigger": "readonly",
+    "TimelineTriggerRange": "readonly",
+    "TimelineTriggerRangeList": "readonly",
+    "TimeRanges": "readonly",
+    "ToggleEvent": "readonly",
+    "toolbar": "readonly",
+    "top": "readonly",
+    "Touch": "readonly",
+    "TouchEvent": "readonly",
+    "TouchList": "readonly",
+    "TrackEvent": "readonly",
+    "TransformStream": "readonly",
+    "TransformStreamDefaultController": "readonly",
+    "TransitionEvent": "readonly",
+    "Translator": "readonly",
+    "TreeWalker": "readonly",
+    "TrustedHTML": "readonly",
+    "TrustedHTMLParserOptions": "readonly",
+    "TrustedParserOptions": "readonly",
+    "TrustedScript": "readonly",
+    "TrustedScriptURL": "readonly",
+    "TrustedTypePolicy": "readonly",
+    "TrustedTypePolicyFactory": "readonly",
+    "trustedTypes": "readonly",
+    "UIEvent": "readonly",
+    "URL": "readonly",
+    "URLPattern": "readonly",
+    "URLSearchParams": "readonly",
+    "USB": "readonly",
+    "USBAlternateInterface": "readonly",
+    "USBConfiguration": "readonly",
+    "USBConnectionEvent": "readonly",
+    "USBDevice": "readonly",
+    "USBEndpoint": "readonly",
+    "USBInterface": "readonly",
+    "USBInTransferResult": "readonly",
+    "USBIsochronousInTransferPacket": "readonly",
+    "USBIsochronousInTransferResult": "readonly",
+    "USBIsochronousOutTransferPacket": "readonly",
+    "USBIsochronousOutTransferResult": "readonly",
+    "USBOutTransferResult": "readonly",
+    "UserActivation": "readonly",
+    "ValidityState": "readonly",
+    "VideoColorSpace": "readonly",
+    "VideoDecoder": "readonly",
+    "VideoEncoder": "readonly",
+    "VideoFrame": "readonly",
+    "VideoPlaybackQuality": "readonly",
+    "viewport": "readonly",
+    "Viewport": "readonly",
+    "ViewTimeline": "readonly",
+    "ViewTransition": "readonly",
+    "ViewTransitionTypeSet": "readonly",
+    "VirtualKeyboard": "readonly",
+    "VirtualKeyboardGeometryChangeEvent": "readonly",
+    "VisibilityStateEntry": "readonly",
+    "visualViewport": "readonly",
+    "VisualViewport": "readonly",
+    "VTTCue": "readonly",
+    "VTTRegion": "readonly",
+    "WakeLock": "readonly",
+    "WakeLockSentinel": "readonly",
+    "WaveShaperNode": "readonly",
+    "WebAssembly": "readonly",
+    "WebGL2RenderingContext": "readonly",
+    "WebGLActiveInfo": "readonly",
+    "WebGLBuffer": "readonly",
+    "WebGLContextEvent": "readonly",
+    "WebGLFramebuffer": "readonly",
+    "WebGLObject": "readonly",
+    "WebGLProgram": "readonly",
+    "WebGLQuery": "readonly",
+    "WebGLRenderbuffer": "readonly",
+    "WebGLRenderingContext": "readonly",
+    "WebGLSampler": "readonly",
+    "WebGLShader": "readonly",
+    "WebGLShaderPrecisionFormat": "readonly",
+    "WebGLSync": "readonly",
+    "WebGLTexture": "readonly",
+    "WebGLTransformFeedback": "readonly",
+    "WebGLUniformLocation": "readonly",
+    "WebGLVertexArrayObject": "readonly",
+    "WebMCPEvent": "readonly",
+    "WebSocket": "readonly",
+    "WebSocketError": "readonly",
+    "WebSocketStream": "readonly",
+    "WebTransport": "readonly",
+    "WebTransportBidirectionalStream": "readonly",
+    "WebTransportDatagramDuplexStream": "readonly",
+    "WebTransportDatagramsWritable": "readonly",
+    "WebTransportError": "readonly",
+    "WebTransportReceiveStream": "readonly",
+    "WebTransportSendGroup": "readonly",
+    "WebTransportSendStream": "readonly",
+    "WGSLLanguageFeatures": "readonly",
+    "WheelEvent": "readonly",
+    "when": "readonly",
+    "window": "readonly",
+    "Window": "readonly",
+    "WindowControlsOverlay": "readonly",
+    "WindowControlsOverlayGeometryChangeEvent": "readonly",
+    "Worker": "readonly",
+    "Worklet": "readonly",
+    "WritableStream": "readonly",
+    "WritableStreamDefaultController": "readonly",
+    "WritableStreamDefaultWriter": "readonly",
+    "XMLDocument": "readonly",
+    "XMLHttpRequest": "readonly",
+    "XMLHttpRequestEventTarget": "readonly",
+    "XMLHttpRequestUpload": "readonly",
+    "XMLSerializer": "readonly",
+    "XPathEvaluator": "readonly",
+    "XPathExpression": "readonly",
+    "XPathResult": "readonly",
+    "XRAnchor": "readonly",
+    "XRAnchorSet": "readonly",
+    "XRBoundedReferenceSpace": "readonly",
+    "XRCamera": "readonly",
+    "XRCompositionLayer": "readonly",
+    "XRCPUDepthInformation": "readonly",
+    "XRCubeLayer": "readonly",
+    "XRCylinderLayer": "readonly",
+    "XRDepthInformation": "readonly",
+    "XRDOMOverlayState": "readonly",
+    "XREquirectLayer": "readonly",
+    "XRFrame": "readonly",
+    "XRHand": "readonly",
+    "XRHitTestResult": "readonly",
+    "XRHitTestSource": "readonly",
+    "XRInputSource": "readonly",
+    "XRInputSourceArray": "readonly",
+    "XRInputSourceEvent": "readonly",
+    "XRInputSourcesChangeEvent": "readonly",
+    "XRJointPose": "readonly",
+    "XRJointSpace": "readonly",
+    "XRLayer": "readonly",
+    "XRLayerEvent": "readonly",
+    "XRLightEstimate": "readonly",
+    "XRLightProbe": "readonly",
+    "XRPlane": "readonly",
+    "XRPlaneSet": "readonly",
+    "XRPose": "readonly",
+    "XRProjectionLayer": "readonly",
+    "XRQuadLayer": "readonly",
+    "XRRay": "readonly",
+    "XRReferenceSpace": "readonly",
+    "XRReferenceSpaceEvent": "readonly",
+    "XRRenderState": "readonly",
+    "XRRigidTransform": "readonly",
+    "XRSession": "readonly",
+    "XRSessionEvent": "readonly",
+    "XRSpace": "readonly",
+    "XRSubImage": "readonly",
+    "XRSystem": "readonly",
+    "XRTransientInputHitTestResult": "readonly",
+    "XRTransientInputHitTestSource": "readonly",
+    "XRView": "readonly",
+    "XRViewerPose": "readonly",
+    "XRViewport": "readonly",
+    "XRVisibilityMaskChangeEvent": "readonly",
+    "XRWebGLBinding": "readonly",
+    "XRWebGLDepthInformation": "readonly",
+    "XRWebGLLayer": "readonly",
+    "XRWebGLSubImage": "readonly",
+    "XSLTProcessor": "readonly"
+  }
+}

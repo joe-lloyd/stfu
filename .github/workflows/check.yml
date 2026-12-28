@@ -7,7 +7,23 @@ on:
     branches: ["main"]
   pull_request:
     # Nothing here reaches the Rust build. web.yml checks the pages.
-    paths-ignore: ["src/**", "scripts/**", "*.html", "*.md", "package.json", "pnpm-lock.yaml", "tsconfig.json", "vite.config.ts", ".github/workflows/web.yml"]
+    paths-ignore:
+      - "src/**"
+      - "scripts/**"
+      - "*.html"
+      - "*.md"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "tsconfig.json"
+      - "vite.config.ts"
+      - "architecture.json"
+      - "house-rules.mjs"
+      - "oxlint-suppressions.json"
+      - "fallow-baseline.json"
+      - ".oxlintrc.json"
+      - ".fallowrc.json"
+      - ".github/workflows/web.yml"
   # Pull requests start from the cache main saved, which is empty after a new Rust version or a week
   # without use. Rust releases on Thursdays, so Friday's run refills it before anyone waits for it.
   schedule:
