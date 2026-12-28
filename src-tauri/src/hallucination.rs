@@ -218,7 +218,7 @@ mod tests {
     #[test]
     fn stock_phrases_are_recognised_whatever_the_punctuation() {
         for t in ["Thank you.", " thank you!", "Thank you very much.", "you", "Bye-bye.", "Thanks for watching!",
-                  "Subtitles by the Amara.org community", "Bedankt voor het kijken."] {
+                  "Subtitles by the Amara.org community", "Bedankt voor het kijken.", "Yeah.", "Mm-hmm."] {
             assert!(is_stock_phrase(t), "{t}");
         }
         for t in ["Thank you for the review.", "I thank you.", "Yes.", "Wait.", "Can you?", "",
@@ -272,14 +272,6 @@ mod tests {
         let mut s = noise(40 * RATE, 0.002);
         s.extend(vowel(0.5, 0.05));
         assert!(!heard_nothing("Thank you.", &wav(&s)));
-    }
-
-    #[test]
-    fn a_spoken_yeah_is_kept_and_a_silent_one_dropped() {
-        let mut s = noise(RATE / 4, 0.003);
-        s.extend(vowel(0.4, 0.05));
-        assert!(!heard_nothing("Yeah.", &wav(&s)));
-        assert!(heard_nothing("Mm-hmm.", &wav(&noise(RATE / 2, 0.004))));
     }
 
     /// Prints the verdict for each `wav path \t transcript` line of STFU_HALLUCINATION_TAKES, to

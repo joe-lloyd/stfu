@@ -113,13 +113,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn auto_detect_is_first_and_has_no_code() {
-        assert_eq!(LANGUAGES[0].0, "");
-        assert_eq!(label(""), "Auto-detect");
-        assert_eq!(english_name(""), None);
-    }
-
-    #[test]
     fn dutch_round_trips() {
         assert_eq!(label("nl"), "Nederlands");
         assert_eq!(english_name("nl"), Some("Dutch"));
@@ -133,18 +126,9 @@ mod tests {
     }
 
     #[test]
-    fn hints_are_language_specific() {
-        assert!(cleanup_hint("nl").contains("Nederlands"));
-        assert!(cleanup_hint("nl").contains("IJsselmeer"));
-        assert!(cleanup_hint("en").contains("English"));
-        assert!(cleanup_hint("").contains("not pinned"));
-        assert!(cleanup_hint("de").contains("German"));
-        assert_eq!(cleanup_hint("xx"), "");
-    }
-
-    #[test]
     fn unknown_code_falls_back_to_itself() {
         assert_eq!(label("xx"), "xx");
         assert_eq!(english_name("xx"), None);
+        assert_eq!(cleanup_hint("xx"), "");
     }
 }

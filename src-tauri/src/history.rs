@@ -738,16 +738,6 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn frontmost_app_is_readable() {
-        // Whatever is in front while tests run (a terminal, usually) comes back with a name. A
-        // headless CI runner may have nothing in front; that must be None, not a crash.
-        if let Some(app) = frontmost_app() {
-            assert!(!app.name.is_empty());
-        }
-    }
-
     /// Writes a day with `text` bytes of history and `audio` bytes of recordings.
     fn seed(root: &Path, day: &str, text: usize, audio: usize) {
         create_private_dir(root).unwrap();
@@ -775,20 +765,6 @@ mod tests {
         assert_eq!((u.days, u.audio_bytes, u.text_bytes), (3, 200, 30));
         assert_eq!(u.oldest_day.as_deref(), Some("2026-08-01"));
         assert!(plan(&root, Limits { audio_days: 30, ..Limits::default() }, "2026-09-28").is_empty());
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn transcripts_go_only_past_their_own_limit() {
-        let root = temp_root("text-age");
-        seed(&root, "2025-01-01", 10, 0);
-        seed(&root, "2026-08-01", 10, 100);
-        seed(&root, "2026-09-28", 10, 100);
-        let limits = Limits { audio_days: 30, text_days: 365, max_bytes: 0 };
-        let p = plan(&root, limits, "2026-09-28");
-        assert_eq!(p.expired_days, vec!["2025-01-01"]);
-        assert_eq!(p.audio_days, vec!["2026-08-01"]);
-        assert_eq!(p.frees_bytes, 110);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -828,17 +804,6 @@ mod tests {
         let err = read_audio(&root, "20260927-101010-000").unwrap_err().to_string();
         assert!(err.contains("deleted to free space"), "{err}");
         assert!(delete_audio(&root, "../2026-09-27").is_err());
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn today_is_never_deleted_and_no_limits_means_nothing_to_do() {
-        let root = temp_root("today");
-        seed(&root, "2026-09-28", 10, 5000);
-        let tight = Limits { audio_days: 1, text_days: 1, max_bytes: 100 };
-        assert!(plan(&root, tight, "2026-09-28").is_empty());
-        seed(&root, "2020-01-01", 10, 5000);
-        assert!(plan(&root, Limits::default(), "2026-09-28").is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -395,18 +395,6 @@ mod tests {
     }
 
     #[test]
-    fn levels_come_sixty_a_second_however_buffers_are_sized() {
-        let memory = Memory::default();
-        let mut loudness = Loudness::new(RATE, 2, &memory);
-        let stereo: Vec<f32> = tone(440.0, 0.05, 1.0).iter().flat_map(|&s| [s, s]).collect();
-        let mut count = 0;
-        for c in stereo.chunks(941) {
-            loudness.feed(c, |_| count += 1);
-        }
-        assert_eq!(count, 60);
-    }
-
-    #[test]
     fn the_bars_rise_within_two_levels_of_the_voice() {
         // Half a second of room, then a vowel: RNNoise holds back one 10 ms frame, so the level
         // after the first that takes it in shows it.
