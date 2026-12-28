@@ -1,0 +1,28 @@
+# The pages' TypeScript. It gives the same answer on every platform, so one is enough.
+name: web
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    # Nothing here reaches the pages. check.yml checks the Rust code.
+    paths-ignore: ["src-tauri/**", "scripts/**", "*.md", ".github/actions/rust/**", ".github/workflows/check.yml", ".github/workflows/speech.yml"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm exec tsc --noEmit

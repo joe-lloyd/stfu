@@ -53,7 +53,7 @@ scripts/release.sh 0.10.0
 
 It bumps the version in `package.json`, `tauri.conf.json`, `Cargo.toml` and `Cargo.lock` on a `release/v0.10.0` branch, opens and merges a `release: v0.10.0` pull request, then tags the merged commit and pushes the tag. It needs an authenticated `gh`. The tag starts `release.yml`, which builds macOS (universal), Windows (x64) and Linux (x64) and publishes a release with the install commands in its notes.
 
-`check.yml` type-checks all three platforms on every pull request and every push to `main`. `speech.yml` runs the built-in speech model on all three whenever the speech-to-text code changes: with the server answering 429, it must still transcribe a public-domain recording (JFK's "ask not what your country can do for you", a whisper.cpp sample). Both workflows run on GitHub-hosted runners; change `runs-on` to a self-hosted label to move a job onto a lab machine.
+`check.yml` runs clippy, with every warning an error, and the Rust tests on all three platforms. `web.yml` type-checks the pages. Both run on every push to `main` and on pull requests that touch their side of the app, and `check.yml` also runs twice a week so that new pull requests find a warm build cache. `speech.yml` runs the built-in speech model on all three whenever the speech-to-text code changes: with the server answering 429, it must still transcribe a public-domain recording (JFK's "ask not what your country can do for you", a whisper.cpp sample). All of them run on GitHub-hosted runners; change `runs-on` to a self-hosted label to move a job onto a lab machine.
 
 ## Build from source
 

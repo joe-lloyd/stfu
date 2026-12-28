@@ -1,43 +1,44 @@
-# Fast checks on every push: TypeScript and Rust type-check on all three platforms, no bundling.
+# The app's Rust code on all three platforms: clippy with every warning an error, then the tests.
+# All three run the tests because each compiles code the others do not, and file handling differs.
 name: check
 
 on:
   push:
     branches: ["main"]
   pull_request:
+    # Nothing here reaches the Rust build. web.yml checks the pages.
+    paths-ignore: ["src/**", "scripts/**", "*.html", "*.md", "package.json", "pnpm-lock.yaml", "tsconfig.json", "vite.config.ts", ".github/workflows/web.yml"]
+  # Pull requests start from the cache main saved, which is empty after a new Rust version or a week
+  # without use. Rust releases on Thursdays, so Friday's run refills it before anyone waits for it.
+  schedule:
+    - cron: "17 3 * * 1,5"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
+  # Clippy and the tests share no build output, so on Windows and Linux they run side by side. macOS
+  # runners are scarce enough to wait minutes for, so there one job does both.
   check:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-22.04]
+        include:
+          - { os: macos-latest, runs: clippy and tests, cache: tests }
+          - { os: windows-latest, runs: clippy, cache: clippy }
+          - { os: windows-latest, runs: tests, cache: tests }
+          - { os: ubuntu-22.04, runs: clippy, cache: clippy }
+          - { os: ubuntu-22.04, runs: tests, cache: tests }
+    name: ${{ matrix.runs }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    env:
-      # The speech library (transcribe.cpp) tunes itself to the build machine's processor unless
-      # told otherwise, and users' processors may be older. Windows and Linux target the AVX2 tier,
-      # which the app checks for before it loads the model (local_stt::cpu_supported). macOS builds
-      # already pin their own floor.
-      TRANSCRIBE_CMAKE_ARGS: ${{ matrix.os != 'macos-latest' && '-DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON -DGGML_AVX512=OFF' || '' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: ./.github/actions/rust
         with:
-          version: 10
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-      - name: Linux build dependencies
-        if: matrix.os == 'ubuntu-22.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
-            libasound2-dev libxdo-dev libx11-dev libxi-dev libxtst-dev libssl-dev
-      - run: pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm exec tsc --noEmit
-      - run: cargo check --manifest-path src-tauri/Cargo.toml
+          cache: ${{ matrix.cache }}
+          save-cache: "true"
+      - run: cargo clippy --locked --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings
+        if: contains(matrix.runs, 'clippy')
+      - run: cargo test --locked --lib --manifest-path src-tauri/Cargo.toml
+        if: ${{ !cancelled() && contains(matrix.runs, 'tests') }}

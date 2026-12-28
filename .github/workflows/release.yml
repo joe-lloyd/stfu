@@ -51,9 +51,12 @@ jobs:
         with:
           targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || matrix.target }}
 
+      # A tag's cache can only be read by the same tag, so saving 1.7 GB of it per release only pushed
+      # the caches pull requests use out of the 10 GB the repository gets.
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          save-if: ${{ github.ref_type != 'tag' }}
 
       - name: Linux build dependencies
         if: matrix.os == 'ubuntu-22.04'
