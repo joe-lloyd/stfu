@@ -1,0 +1,16 @@
+{
+  "source": "src",
+  "layers": {
+    "domain": {
+      "imports": [],
+      "packages": [],
+      "forbid": ["clock", "randomness", "io", "env", "logging", "timers"]
+    },
+    "boundary": {
+      "imports": ["domain"]
+    },
+    "ui": {
+      "imports": []
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "$schema": "./node_modules/fallow/schema.json",
+  "duplication": {
+    "minTokens": 50,
+    "minLines": 6,
+    "ignoreDefaults": false,
+    "tests": {
+      "ignore": false
+    }
+  },
+  "health": {
+    "maxCognitive": 12
+  },
+  "rules": {
+    "high-cyclomatic-complexity": "off",
+    "high-crap-score": "off",
+    "high-cognitive-complexity": "error",
+    "unused-dev-dependency": "error",
+    "unlisted-binary": "error",
+    "duplicate-export": "error",
+    "dynamic-segment-name-conflict": "error",
+    "misconfigured-dependency-override": "error",
+    "route-collision": "error",
+    "unresolved-catalog-reference": "error",
+    "unresolved-import": "error",
+    "unused-class-member": "error",
+    "unused-enum-member": "error"
+  }
+}

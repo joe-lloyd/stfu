@@ -10,19 +10,19 @@ interface LlmConfig { enabled: boolean; base_url: string; model: string; api_key
 interface Profile { name: string; stt: SttConfig; llm: LlmConfig }
 interface Config {
   hotkey: string[];
-  hotkey_rev?: number;
+  hotkey_rev?: number | undefined;
   active_profile: string;
   profiles: Profile[];
   launch_at_login: boolean;
   auto_update: boolean;
   history: HistoryConfig;
   clipboard?: ClipboardMode;
-  insert?: InsertMode;
-  meeting?: MeetingConfig;
+  insert?: InsertMode | undefined;
+  meeting?: MeetingConfig | undefined;
   dictionary?: DictEntry[];
-  stfu?: StfuConfig;
-  warm?: WarmMode;
-  local_stt?: LocalSttMode;
+  stfu?: StfuConfig | undefined;
+  warm?: WarmMode | undefined;
+  local_stt?: LocalSttMode | undefined;
 }
 const LOCAL_STT_MODES = ["first", "backup", "off"] as const;
 type LocalSttMode = (typeof LOCAL_STT_MODES)[number];
@@ -48,7 +48,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 
 interface SttPreset { url: string; api: string | null; model: string; keyUrl: string; local?: boolean; setup?: string }
 
-const STT_PRESETS: Record<string, SttPreset> = {
+const STT_PRESETS: Record<string, SttPreset> & { custom: SttPreset } = {
   groq: { url: "https://api.groq.com/openai/v1", api: null, model: "whisper-large-v3-turbo", keyUrl: "https://console.groq.com/keys" },
   openai: { url: "https://api.openai.com/v1", api: null, model: "whisper-1", keyUrl: "https://platform.openai.com/api-keys" },
   whispercpp: {
@@ -73,7 +73,9 @@ interface ZenModel { id: string; free: boolean; wire: string }
 interface Language { code: string; label: string }
 interface Permission { key: string; label: string; granted: boolean; detail: string; can_prompt: boolean }
 
-const LLM_PRESETS: Record<string, { url: string; models: string[]; keyUrl: string; hint: string }> = {
+interface LlmPreset { url: string; models: string[]; keyUrl: string; hint: string }
+
+const LLM_PRESETS: Record<string, LlmPreset> & { zen: LlmPreset; custom: LlmPreset } = {
   zen: {
     url: "https://opencode.ai/zen/v1",
     models: [],
@@ -91,6 +93,9 @@ const LLM_PRESETS: Record<string, { url: string; models: string[]; keyUrl: strin
   custom: { url: "", models: [], keyUrl: "", hint: "" },
 };
 
+const sttPreset = (provider: string): SttPreset => STT_PRESETS[provider] ?? STT_PRESETS.custom;
+const llmPreset = (provider: string): LlmPreset => LLM_PRESETS[provider] ?? LLM_PRESETS.custom;
+
 function detect<T extends { url: string }>(presets: Record<string, T>, url: string): string {
   const hit = Object.entries(presets).find(([k, p]) => k !== "custom" && p.url && p.url === url.replace(/\/+$/, ""));
   return hit ? hit[0] : "custom";
@@ -106,7 +111,7 @@ function setStatus(id: string, text: string, kind: "" | "ok" | "err" = "") {
 }
 
 function applySttProvider(p: string) {
-  const preset = STT_PRESETS[p];
+  const preset = sttPreset(p);
   $("stt-custom").hidden = p !== "custom";
   if (p !== "custom") {
     $<HTMLInputElement>("stt-url").value = preset.url;
@@ -119,7 +124,7 @@ function applySttProvider(p: string) {
 }
 
 function applyLlmProvider(p: string) {
-  const preset = LLM_PRESETS[p];
+  const preset = llmPreset(p);
   $("llm-custom").hidden = p !== "custom";
   $("zen-connect").hidden = p !== "zen";
   if (p !== "custom") $<HTMLInputElement>("llm-url").value = preset.url;
@@ -135,7 +140,8 @@ function applyLlmProvider(p: string) {
     else modelSelect.innerHTML = `<option value="">Connect OpenCode to list models</option>`;
   } else {
     modelSelect.hidden = true;
-    if (!preset.models.includes(modelInput.value) && preset.models.length) modelInput.value = preset.models[0];
+    const [firstModel] = preset.models;
+    if (firstModel !== undefined && !preset.models.includes(modelInput.value)) modelInput.value = firstModel;
   }
   $("llm-hint").textContent = preset.hint;
   $<HTMLButtonElement>("llm-getkey").hidden = !preset.keyUrl;
@@ -273,8 +279,14 @@ async function connectOpenCode() {
   }
 }
 
+function firstProfile(): Profile {
+  const [first] = cfg.profiles;
+  if (!first) throw new Error("The config has no profiles");
+  return first;
+}
+
 function profileByName(name: string): Profile {
-  return cfg.profiles.find((p) => p.name === name) ?? cfg.profiles[0];
+  return cfg.profiles.find((p) => p.name === name) ?? firstProfile();
 }
 
 /** The form always edits exactly one profile; this reads it back out. */
@@ -408,7 +420,7 @@ async function renderPermissions() {
     btn.addEventListener("click", async () => {
       btn.disabled = true;
       try {
-        await invoke("request_permission", { key: btn.dataset.grant });
+        await invoke("request_permission", { key: btn.dataset["grant"] });
       } finally {
         btn.disabled = false;
         setTimeout(() => void renderPermissions(), 800);
@@ -442,7 +454,7 @@ async function load() {
   showLast(await invoke<LastDictation | null>("last_dictation"));
   $("app-version").textContent = `version ${await invoke<string>("app_version")}`;
 
-  editing = cfg.active_profile || cfg.profiles[0].name;
+  editing = cfg.active_profile || firstProfile().name;
   renderProfileList();
   showProfile(editing);
   void renderPermissions();
@@ -605,7 +617,7 @@ $("profile-delete").addEventListener("click", () => {
   const name = editing;
   if (!confirm(`Delete the profile "${name}"?`)) return;
   cfg.profiles = cfg.profiles.filter((p) => p.name !== name);
-  editing = cfg.profiles[0].name;
+  editing = firstProfile().name;
   cfg.active_profile = editing;
   renderProfileList();
   showProfile(editing);
@@ -681,8 +693,8 @@ $("remote-on").addEventListener("change", async (e) => {
   }
 });
 listen<LastDictation>("last-dictation", (e) => showLast(e.payload));
-$("stt-getkey").addEventListener("click", () => invoke("open_url", { url: STT_PRESETS[$<HTMLSelectElement>("stt-provider").value].keyUrl }));
-$("llm-getkey").addEventListener("click", () => invoke("open_url", { url: LLM_PRESETS[$<HTMLSelectElement>("llm-provider").value].keyUrl }));
+$("stt-getkey").addEventListener("click", () => invoke("open_url", { url: sttPreset($<HTMLSelectElement>("stt-provider").value).keyUrl }));
+$("llm-getkey").addEventListener("click", () => invoke("open_url", { url: llmPreset($<HTMLSelectElement>("llm-provider").value).keyUrl }));
 // Save on Cmd/Ctrl+S too.
 window.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); save(); } });
 

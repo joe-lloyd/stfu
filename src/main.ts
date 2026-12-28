@@ -130,11 +130,11 @@ function layout(): boolean {
 /** Shows each pair's height (0 to 1, centre first), touching only the pairs that moved a pixel. */
 function draw(heights: readonly number[]) {
   const lowest = Math.round(MIN_HEIGHT * steps);
-  heights.forEach((h, k) => {
-    const n = Math.max(lowest, Math.round(h * steps));
+  pairs.forEach((pair, k) => {
+    const n = Math.max(lowest, Math.round((heights[k] ?? 0) * steps));
     if (n === shown[k]) return;
     shown[k] = n;
-    pairs[k].style.transform = scales[n];
+    pair.style.transform = scales[n] ?? "";
   });
   if (tracing) trace.push([Date.now(), ...heights]);
   if (take.active && take.levels % 60 === 0) {
@@ -193,7 +193,7 @@ function onLevel({ measured, loudness }: Level) {
   }
   recent.unshift(loudness);
   recent.pop();
-  if (phase === "recording" && layout()) draw(recent.map((level, k) => level * TAPER[k]));
+  if (phase === "recording" && layout()) draw(recent.map((level, k) => level * (TAPER[k] ?? 0)));
 }
 
 listen<unknown>("level", (e) => {

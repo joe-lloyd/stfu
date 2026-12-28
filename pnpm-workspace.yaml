@@ -1,0 +1,7 @@
+ignoreScripts: true
+minimumReleaseAge: 4320
+minimumReleaseAgeStrict: true
+dangerouslyAllowAllBuilds: false
+allowBuilds:
+  fallow: false
+  skills: false

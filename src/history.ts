@@ -79,19 +79,19 @@ async function play(rec: Rec, btn: HTMLButtonElement) {
     playing.pause();
     playing = null;
     document.querySelectorAll<HTMLButtonElement>("button[data-play]").forEach((b) => (b.textContent = "Play audio"));
-    if (btn.dataset.playing === "1") { btn.dataset.playing = ""; return; }
+    if (btn.dataset["playing"] === "1") { btn.dataset["playing"] = ""; return; }
   }
   try {
     const bytes = await invoke<ArrayBuffer>("history_audio", { id: rec.id });
     const url = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
     const audio = new Audio(url);
     playing = audio;
-    btn.dataset.playing = "1";
+    btn.dataset["playing"] = "1";
     btn.textContent = "Stop";
     audio.onended = () => {
       URL.revokeObjectURL(url);
       btn.textContent = "Play audio";
-      btn.dataset.playing = "";
+      btn.dataset["playing"] = "";
       if (playing === audio) playing = null;
     };
     await audio.play();
@@ -166,7 +166,7 @@ function card(r: Rec): HTMLElement {
   };
   if (output) button("Copy output", () => void copy(output, "the output"));
   if (raw) button("Copy raw transcript", () => void copy(raw, "the raw transcript"));
-  if (r.audio?.file) button("Play audio", (b) => void play(r, b)).dataset.play = "1";
+  if (r.audio?.file) button("Play audio", (b) => void play(r, b)).dataset["play"] = "1";
   button("Copy JSON", () => void copy(JSON.stringify(r, null, 2), "the full record"));
   box.append(actions);
 
@@ -174,8 +174,8 @@ function card(r: Rec): HTMLElement {
   const details = el("details");
   details.append(el("summary", "", "All stages"));
   details.addEventListener("toggle", () => {
-    if (!details.open || details.dataset.built) return;
-    details.dataset.built = "1";
+    if (!details.open || details.dataset["built"]) return;
+    details.dataset["built"] = "1";
     stage(details, "1 · Recording", [
       ["held", secs(r.audio?.held_ms)],
       ["audio", secs(r.audio?.duration_ms)],
