@@ -422,18 +422,17 @@ impl Plan {
     }
 }
 
-fn dir_size(path: &Path) -> u64 {
-    let Ok(entries) = std::fs::read_dir(path) else { return 0 };
-    entries
-        .filter_map(|e| e.ok())
-        .map(|e| match e.metadata() {
-            Ok(m) if m.is_dir() => dir_size(&e.path()),
-            Ok(m) => m.len(),
-            Err(_) => 0,
-        })
-        .sum()
+/// Bytes in a day's audio folder: every recording, and the part that is still WAV.
+fn recording_sizes(folder: &Path) -> (u64, u64) {
+    let Ok(entries) = std::fs::read_dir(folder) else { return (0, 0) };
+    entries.filter_map(|e| e.ok()).fold((0, 0), |(all, wav), file| {
+        let size = file.metadata().map_or(0, |m| m.len());
+        let is_wav = file.file_name().to_str().is_some_and(|n| n.ends_with(".wav"));
+        (all + size, if is_wav { wav + size } else { wav })
+    })
 }
 
+#[derive(Debug, Clone)]
 struct DaySize {
     day: String,
     text: u64,
@@ -459,19 +458,8 @@ fn day_sizes(root: &Path) -> Vec<DaySize> {
         for e in entries.filter_map(|e| e.ok()) {
             let Ok(day) = e.file_name().into_string() else { continue };
             if check_day(&day).is_ok() {
-                let wav = std::fs::read_dir(e.path())
-                    .map(|files| {
-                        files
-                            .filter_map(|f| f.ok())
-                            .filter(|f| f.file_name().to_str().is_some_and(|n| n.ends_with(".wav")))
-                            .filter_map(|f| f.metadata().ok())
-                            .map(|m| m.len())
-                            .sum()
-                    })
-                    .unwrap_or(0);
                 let entry = map.entry(day).or_default();
-                entry.1 = dir_size(&e.path());
-                entry.2 = wav;
+                (entry.1, entry.2) = recording_sizes(&e.path());
             }
         }
     }
@@ -497,18 +485,24 @@ pub fn usage(root: &Path, today: &str) -> Usage {
 /// all of it. Recordings past `audio_days` go, and then, while the recordings are still over
 /// `max_bytes`, the oldest days' recordings. Today is never touched.
 pub fn plan(root: &Path, limits: Limits, today: &str) -> Plan {
+    plan_days(day_sizes(root), limits, today)
+}
+
+/// `plan` for days already measured, oldest first.
+fn plan_days(days: Vec<DaySize>, limits: Limits, today: &str) -> Plan {
     let cutoff = |days: u32| {
         (days > 0)
             .then(|| chrono::NaiveDate::parse_from_str(today, "%Y-%m-%d").ok())
             .flatten()
-            .map(|t| (t - chrono::Duration::days(days as i64)).format("%Y-%m-%d").to_string())
+            .and_then(|t| t.checked_sub_days(chrono::Days::new(days.into())))
+            .map(|t| t.format("%Y-%m-%d").to_string())
     };
     let (text_cutoff, audio_cutoff) = (cutoff(limits.text_days), cutoff(limits.audio_days));
     let older = |day: &str, c: &Option<String>| c.as_deref().is_some_and(|c| day < c) && day != today;
 
     let mut plan = Plan::default();
     let mut remaining = Vec::new();
-    for DaySize { day, text, audio, .. } in day_sizes(root) {
+    for DaySize { day, text, audio, .. } in days {
         if older(&day, &text_cutoff) {
             plan.frees_bytes += text + audio;
             plan.expired_days.push(day);
@@ -559,19 +553,11 @@ pub fn today() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 
-/// Length of a 16-bit PCM WAV from its header.
+/// Length of a 16-bit PCM WAV, 0 when it is not one.
 pub fn wav_duration_ms(wav: &[u8]) -> u64 {
-    if wav.len() < 44 {
-        return 0;
-    }
-    let u16_at = |i: usize| u16::from_le_bytes([wav[i], wav[i + 1]]) as u64;
-    let u32_at = |i: usize| u32::from_le_bytes([wav[i], wav[i + 1], wav[i + 2], wav[i + 3]]) as u64;
-    let (channels, rate, bits) = (u16_at(22), u32_at(24), u16_at(34));
-    let bytes_per_sec = channels * rate * bits / 8;
-    if bytes_per_sec == 0 {
-        return 0;
-    }
-    (wav.len() as u64 - 44) * 1000 / bytes_per_sec
+    crate::flac::parse_wav(wav).map_or(0, |pcm| {
+        pcm.samples.len() as u64 * 1000 / (pcm.channels as u64 * pcm.rate as u64)
+    })
 }
 
 /// The app that has focus right now. macOS only; elsewhere this is not captured yet.
@@ -608,6 +594,7 @@ pub fn frontmost_app() -> Option<TargetApp> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::{collection::btree_map, prelude::*};
 
     fn temp_root(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("stfu-history-test-{name}-{}", std::process::id()));
@@ -623,6 +610,8 @@ mod tests {
         assert!(check_id("20260928-143012-123").is_ok());
         assert!(check_id("../20260928").is_err());
         assert!(check_id("").is_err());
+        assert!(check_id(&"1".repeat(39)).is_ok());
+        assert!(check_id(&"1".repeat(40)).is_err());
         assert_eq!(day_of("20260928-143012-123").unwrap(), "2026-09-28");
     }
 
@@ -656,6 +645,97 @@ mod tests {
         assert!(days(&root).unwrap().is_empty());
         assert!(read_audio(&root, &a.id).is_err());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_new_record_is_filed_under_the_day_the_hotkey_went_down() {
+        let r = new_record();
+        assert_eq!((r.v, r.app_version.as_str()), (SCHEMA, env!("CARGO_PKG_VERSION")));
+        assert_eq!(day_of(&r.id).unwrap(), r.ts[..10]);
+        check_id(&r.id).unwrap();
+        check_day(&today()).unwrap();
+    }
+
+    #[test]
+    fn the_last_output_is_the_newest_dictation_that_made_text() {
+        let root = temp_root("last");
+        assert_eq!(last_output(&root), None);
+        for (id, text) in [("20260927-090000-000", "Older."), ("20260928-090000-000", "Newest."), ("20260928-100000-000", " ")] {
+            let mut r = Record { id: id.into(), ts: format!("ts of {id}"), ..Record::default() };
+            r.output.text = text.into();
+            r.target_app = Some(TargetApp { name: "Slack".into(), bundle_id: None });
+            append(&root, &r).unwrap();
+        }
+        assert_eq!(last_output(&root), Some(("Newest.".into(), "ts of 20260928-090000-000".into(), Some("Slack".into()))));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_missing_file_is_no_history_but_an_unreadable_one_is_an_error() {
+        let root = temp_root("unreadable");
+        assert_eq!(read_day(&root, "2026-09-28").unwrap(), Vec::<serde_json::Value>::new());
+        let folder = root.join("audio/2026-09-28");
+        for in_the_way in [root.join("2026-09-28.jsonl"), folder.join("20260928-090000-000.wav"), folder.join("20260928-100000-000.flac")] {
+            std::fs::create_dir_all(in_the_way).unwrap();
+        }
+        assert!(read_day(&root, "2026-09-28").is_err());
+        for id in ["20260928-090000-000", "20260928-100000-000"] {
+            let err = format!("{:#}", read_audio(&root, id).unwrap_err());
+            assert!(err.starts_with("reading "), "{err}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Up to a few weeks of history around `TODAY`, with sizes small enough to collide.
+    fn some_days() -> impl Strategy<Value = Vec<DaySize>> {
+        btree_map(0u64..40, (0u64..50, 0u64..50), 0..12).prop_map(|days| {
+            let first = chrono::NaiveDate::from_ymd_opt(2026, 8, 25).unwrap();
+            let size = |(n, (text, audio))| DaySize { day: (first + chrono::Days::new(n)).to_string(), text, audio, wav: audio };
+            days.into_iter().map(size).collect()
+        })
+    }
+
+    fn some_limits() -> impl Strategy<Value = Limits> {
+        let age = || prop_oneof![Just(0u32), 1u32..40, any::<u32>()];
+        let size = prop_oneof![Just(0u64), 1u64..400, any::<u64>()];
+        (age(), age(), size).prop_map(|(audio_days, text_days, max_bytes)| Limits { audio_days, text_days, max_bytes })
+    }
+
+    const TODAY: &str = "2026-09-28";
+
+    proptest! {
+        /// Cleaning up deletes what the user recorded, so it may only ever take what a limit asks for.
+        #[test]
+        fn a_cleanup_deletes_only_what_the_limits_ask_for(days in some_days(), limits in some_limits()) {
+            let plan = plan_days(days.clone(), limits, TODAY);
+            let age = |day: &str| {
+                let date = |d: &str| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").unwrap();
+                (date(TODAY) - date(day)).num_days()
+            };
+            let past = |day: &str, limit: u32| limit > 0 && age(day) > i64::from(limit);
+
+            let expired: Vec<&str> = days.iter().map(|d| d.day.as_str()).filter(|d| past(d, limits.text_days)).collect();
+            prop_assert_eq!(&plan.expired_days, &expired, "transcripts go by age alone");
+
+            let kept = |d: &&DaySize| !plan.expired_days.contains(&d.day);
+            let (gone, left): (Vec<&DaySize>, Vec<&DaySize>) = days.iter().filter(kept).partition(|d| plan.audio_days.contains(&d.day));
+            prop_assert_eq!(gone.len(), plan.audio_days.len(), "no day twice, none unknown");
+            prop_assert!(gone.iter().all(|d| d.day != TODAY && d.audio > 0));
+            prop_assert!(!left.iter().any(|d| d.audio > 0 && past(&d.day, limits.audio_days)), "old recordings go");
+
+            let audio = |days: &[&DaySize]| days.iter().map(|d| d.audio).sum::<u64>();
+            let over = |bytes: u64| limits.max_bytes > 0 && bytes > limits.max_bytes;
+            prop_assert!(!over(audio(&left)) || left.iter().all(|d| d.audio == 0 || d.day == TODAY), "back under the limit");
+            let for_size: Vec<&DaySize> = gone.iter().filter(|d| !past(&d.day, limits.audio_days)).copied().collect();
+            if let Some(newest) = for_size.last() {
+                prop_assert!(over(audio(&left) + newest.audio), "no more than it takes");
+                prop_assert!(left.iter().all(|d| d.audio == 0 || d.day == TODAY || d.day > newest.day), "oldest first");
+            }
+
+            let whole: u64 = days.iter().filter(|d| plan.expired_days.contains(&d.day)).map(|d| d.text + d.audio).sum();
+            prop_assert_eq!(plan.frees_bytes, whole + audio(&gone));
+            prop_assert_eq!(plan.is_empty(), expired.is_empty() && gone.is_empty());
+        }
     }
 
     #[cfg(target_os = "macos")]
@@ -786,6 +866,8 @@ mod tests {
         assert!(!compression_due(&root, roomy, "2026-09-28"), "well under the limit");
         let tight = Limits { max_bytes: before.audio_bytes, ..Limits::default() };
         assert!(compression_due(&root, tight, "2026-09-28"));
+        assert!(!compression_due(&root, Limits::default(), "2026-09-28"), "no limit to come near");
+        seed(&root, "2026-09-26", 0, 0);
         assert_eq!(compressible_days(&root, "2026-09-28"), vec!["2026-09-27"]);
 
         let (was, now) = compress_day(&root, "2026-09-27").unwrap();
@@ -805,7 +887,7 @@ mod tests {
     }
 
     #[test]
-    fn wav_duration_comes_from_the_header() {
+    fn wav_duration_is_the_length_of_its_audio() {
         let wav = crate::audio::silent_wav(1.5).unwrap();
         assert_eq!(wav_duration_ms(&wav), 1500);
         assert_eq!(wav_duration_ms(b"short"), 0);

@@ -301,7 +301,7 @@ impl HistoryConfig {
         crate::history::Limits {
             audio_days: self.audio_days,
             text_days: self.text_days,
-            max_bytes: self.max_mb * 1024 * 1024,
+            max_bytes: self.max_mb.saturating_mul(1024 * 1024),
         }
     }
 }
@@ -631,5 +631,7 @@ mod tests {
         assert_eq!((h.audio_days, h.text_days, h.max_mb), (7, 0, 300), "transcripts are kept");
         let h: HistoryConfig = serde_json::from_str("{}").unwrap();
         assert_eq!((h.audio_days, h.text_days, h.max_mb), (30, 0, 500));
+        let huge = HistoryConfig { max_mb: (1 << 44) + 1, ..h };
+        assert_eq!(huge.limits().max_bytes, u64::MAX, "not wrapped round to a 1 MB limit");
     }
 }
