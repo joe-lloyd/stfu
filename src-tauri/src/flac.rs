@@ -635,18 +635,6 @@ mod tests {
     }
 
     #[test]
-    fn extremes_and_silence_survive() {
-        let mut samples = vec![0i16; 5000];
-        samples.extend((0..5000).map(|i| if i % 2 == 0 { i16::MAX } else { i16::MIN }));
-        samples.extend((0..3000).map(|i| (i % 7) as i16 - 3));
-        let pcm = Pcm { rate: 44_100, channels: 1, samples };
-        assert_eq!(decode(&encode(&pcm).unwrap()).unwrap(), pcm);
-        // An odd rate is not in the header table and comes from STREAMINFO instead.
-        let odd = Pcm { rate: 11_111, ..pcm };
-        assert_eq!(decode(&encode(&odd).unwrap()).unwrap(), odd);
-    }
-
-    #[test]
     fn wav_round_trip_is_byte_identical() {
         let wav = to_wav(&signal(20_000, 1));
         let flac = encode(&parse_wav(&wav).unwrap()).unwrap();

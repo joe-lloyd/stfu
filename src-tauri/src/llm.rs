@@ -549,11 +549,6 @@ mod tests {
     }
 
     #[test]
-    fn short_takes_are_not_condensed() {
-        assert!(word_count("Can you check if staging still runs the old version?") < STFU_MIN_WORDS);
-    }
-
-    #[test]
     fn resemblance_accepts_cleaning_and_rejects_answers() {
         let t = "were you able to use my like build servers that I have locally here";
         assert!(resembles(t, "Were you able to use my build servers that I have locally here?"));

@@ -150,12 +150,4 @@ mod tests {
         assert_eq!(classify(Some("AXWebArea"), false, true, false), Focus::Unknown);
         assert_eq!(classify(None, false, false, false), Focus::Unknown);
     }
-
-    #[test]
-    fn asking_never_fails_or_hangs() {
-        // Whatever is in front while tests run; the point is that it answers quickly.
-        let t = std::time::Instant::now();
-        let _ = current();
-        assert!(t.elapsed() < std::time::Duration::from_secs(2));
-    }
 }

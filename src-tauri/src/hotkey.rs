@@ -594,8 +594,7 @@ mod tests {
 
     #[test]
     fn shift_alone_is_refused() {
-        let shift = CHOICES.iter().find(|c| c.name.starts_with("Shift")).unwrap().name;
-        assert!(validate(&[shift.to_string()]).is_err());
+        assert!(validate(&["ShiftLeft".to_string(), "ShiftRight".to_string()]).is_err());
         assert!(validate(&[]).is_err());
         assert!(validate(&["Nope".to_string()]).is_err());
     }
@@ -620,6 +619,7 @@ mod tests {
         assert!(edited.iter().all(|n| CHOICES.iter().any(|c| c.name == *n)), "every key has a box");
         assert!(validate(&edited).is_ok());
         assert_eq!(label(&edited), "Fn + Shift + Control");
+        assert_eq!(label(&configured), "Fn + Shift");
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -640,14 +640,5 @@ mod tests {
         let names: Vec<String> = ["Control", "Shift", "WinLeft"].iter().map(|n| canonical(n)).collect();
         assert_eq!(names, ["ControlLeft", "ShiftLeft", "MetaLeft"]);
         assert!(names.iter().all(|n| CHOICES.iter().any(|c| c.name == *n)));
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn fn_and_shift_read_well() {
-        let combo = vec!["Function".to_string(), "Shift".to_string()];
-        assert!(validate(&combo).is_ok());
-        assert_eq!(label(&combo), "Fn + Shift");
-        assert_eq!(label(&["Fn".to_string(), "ShiftLeft".to_string()]), "Fn + Shift");
     }
 }
