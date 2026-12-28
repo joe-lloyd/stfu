@@ -71,12 +71,17 @@ fn squash(s: &str) -> String {
 struct Pattern {
     /// The phrase to find, one char vector per word.
     words: Vec<Vec<char>>,
-    to: String,
+    /// What to write instead, or `None` to leave the phrase as the speaker has it.
+    to: Option<String>,
 }
 
 impl Pattern {
+    fn new(phrase: &str, to: Option<&str>) -> Self {
+        Self { words: phrase.split(' ').map(|w| w.chars().collect()).collect(), to: to.map(String::from) }
+    }
+
     fn len(&self) -> usize {
-        self.words.iter().map(Vec::len).sum::<usize>() + self.words.len()
+        self.words.iter().map(Vec::len).sum()
     }
 }
 
@@ -87,17 +92,14 @@ fn patterns(entries: &[Entry]) -> Vec<Pattern> {
         if word.is_empty() {
             continue;
         }
-        let from = e.sounds_like.iter().map(|s| squash(s)).filter(|s| !s.is_empty());
-        let own = e.fix_case.then(|| word.clone());
-        for phrase in from.chain(own) {
-            out.push(Pattern {
-                words: phrase.split(' ').map(|w| w.chars().collect()).collect(),
-                to: word.clone(),
-            });
-        }
+        let heard = e.sounds_like.iter().map(|s| squash(s)).filter(|s| !s.is_empty());
+        out.extend(heard.map(|phrase| Pattern::new(&phrase, Some(&word))));
+        // Without `fix_case` the word still has a pattern: a take is resolved twice, and "Lloyd"
+        // must not turn a "Joe Lloyd" that is already right into "Joe Joe Lloyd".
+        out.push(Pattern::new(&word, e.fix_case.then_some(word.as_str())));
     }
     // Longest first, so "hyper solid" wins over "hyper" when both are listed.
-    out.sort_by_key(|p| std::cmp::Reverse(p.len()));
+    out.sort_by_key(|p| (std::cmp::Reverse(p.len()), p.to.is_none()));
     out
 }
 
@@ -159,7 +161,11 @@ pub fn resolve(text: &str, entries: &[Entry]) -> (String, Vec<Fix>) {
         match hit {
             Some((p, (end, suffix))) => {
                 let from: String = chars[i..end].iter().collect();
-                let to = if suffix { format!("{}s", p.to) } else { p.to.clone() };
+                let to = match &p.to {
+                    Some(word) if suffix => format!("{word}s"),
+                    Some(word) => word.clone(),
+                    None => from.clone(),
+                };
                 if from != to {
                     fixes.push(Fix { from, to: to.clone() });
                 }
@@ -419,6 +425,7 @@ fn phonetic_key(word: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::{collection::vec, prelude::*};
 
     fn koen() -> Entry {
         Entry {
@@ -474,6 +481,55 @@ mod tests {
         assert_eq!(resolve("it is in type-script, tipe", &entries).0, "it is in TypeScript, Type");
         assert_eq!(resolve("Type  Script", &entries).0, "TypeScript");
         assert_eq!(resolve("a type\nscript", &entries).0, "a type\nscript", "never across lines");
+        assert_eq!(resolve("the type", &entries).0, "the type", "half a phrase at the end");
+        let entries = [("Hyper", "hyper"), ("Hypersolid", "hyper solid")]
+            .map(|(word, heard)| Entry { word: word.into(), sounds_like: vec![heard.into()], fix_case: false });
+        assert_eq!(resolve("ask hyper solid", &entries).0, "ask Hypersolid");
+    }
+
+    #[test]
+    fn a_word_that_contains_its_own_mishearing_is_not_doubled() {
+        let joe = [Entry { word: "Joe Lloyd".into(), sounds_like: vec!["Lloyd".into()], fix_case: false }];
+        let (once, _) = resolve("ask Lloyd", &joe);
+        assert_eq!(once, "ask Joe Lloyd");
+        assert_eq!(resolve(&once, &joe), (once.clone(), vec![]), "the clean-up reply is resolved again");
+    }
+
+    /// Short words over few letters, so that entries, texts and their parts often collide.
+    fn an_entry() -> impl Strategy<Value = Entry> {
+        let phrase = || "[abAs]{1,3}( [abA]{1,2})?";
+        (phrase(), vec(phrase(), 0..3), any::<bool>())
+            .prop_map(|(word, sounds_like, fix_case)| Entry { word, sounds_like, fix_case })
+    }
+
+    proptest! {
+        /// A take is resolved twice, before and after the clean-up. `said` picks what each spoken
+        /// word is: the name written right, the way it is misheard, or something else.
+        #[test]
+        fn resolving_a_take_twice_is_resolving_it_once(
+            word in prop_oneof!["[abA]{1,3}", "[AB][ab]{0,2} [abA]{1,2}"],
+            heard in "[abA]{1,3}",
+            fix_case in any::<bool>(),
+            said in vec((0usize..3, prop_oneof![Just(" "), Just("-"), Just("s "), Just(". ")]), 0..8),
+        ) {
+            prop_assume!(!word.eq_ignore_ascii_case(&heard)); // normalize drops these
+            let text: String = said.iter().map(|&(i, end)| [&word, &heard, "xyz"][i].to_string() + end).collect();
+            let entry = [Entry { word, sounds_like: vec![heard], fix_case }];
+            let (once, _) = resolve(&text, &entry);
+            prop_assert_eq!(resolve(&once, &entry), (once, vec![]));
+        }
+
+        #[test]
+        fn a_text_changes_exactly_when_a_fix_is_reported(entries in vec(an_entry(), 0..4), text in "[abAs \\-.\n]{0,16}") {
+            let (out, fixes) = resolve(&text, &entries);
+            prop_assert_eq!(out == text, fixes.is_empty());
+        }
+
+        #[test]
+        fn a_saved_dictionary_is_already_tidy(entries in vec(an_entry(), 0..6)) {
+            let saved = normalize(entries);
+            prop_assert_eq!(normalize(saved.clone()), saved);
+        }
     }
 
     #[test]
@@ -511,6 +567,21 @@ mod tests {
     }
 
     #[test]
+    fn a_long_dictionary_is_cut_to_what_the_prompt_can_hold() {
+        let words = (0..43).map(|n| format!("Kubernetes{n:02}")).chain(["Al".into()]);
+        let entries: Vec<Entry> = words.map(|word| Entry { word, sounds_like: vec![], fix_case: true }).collect();
+        let prompt = stt_prompt(&entries).unwrap();
+        assert!(prompt.ends_with(", Kubernetes42."), "{prompt}");
+    }
+
+    #[test]
+    fn the_vocabulary_is_the_words_in_order() {
+        let blank = Entry { word: " ".into(), sounds_like: vec![], fix_case: true };
+        let joe = Entry { word: "Joe  Lloyd".into(), sounds_like: vec![], fix_case: true };
+        assert_eq!(vocabulary(&[koen(), blank, joe]), ["Koen", "Joe Lloyd"]);
+    }
+
+    #[test]
     fn the_model_is_told_the_words_and_their_mishearings() {
         let s = llm_section(&[koen()]);
         assert!(s.contains("- Koen (misheard as: Kuhn, Koon, Coon, Cohen, Kun)"));
@@ -528,6 +599,14 @@ mod tests {
         assert!(sounds_alike(&phonetic_key("Arne"), &phonetic_key("Anno")));
         assert!(!sounds_alike(&phonetic_key("Arne"), &phonetic_key("Journey")), "short keys start alike");
         assert!(!sounds_alike(&phonetic_key("Koen"), &phonetic_key("Charlotte")));
+        assert!(!sounds_alike(&phonetic_key("Kubernetes"), &phonetic_key("Gerrit")));
+    }
+
+    #[test]
+    fn edit_distance_counts_single_letter_changes() {
+        for (a, b, changes) in [("KRT", "KRT", 0), ("KRT", "GRT", 1), ("KRT", "KRTS", 1), ("KRTS", "KRT", 1), ("", "KRT", 3), ("KITTEN", "SITTING", 3)] {
+            assert_eq!(edit_distance(a, b), changes, "{a} to {b}");
+        }
     }
 
     #[test]
@@ -537,11 +616,14 @@ mod tests {
             "Let's add Cohen, Pieter, and Sanne. Can you ask Kuhn?",
             "all of Kun's stuff and Coons updates. Kuhn will check.",
             "Can we go? I can see it.",
+            "Is Kuhn’s laptop fixed? Ask Garrett.",
         ];
         let got = suggest("Koen", history.iter().copied(), &["Kun".into()]);
         let names: Vec<(&str, usize)> = got.iter().map(|s| (s.text.as_str(), s.count)).collect();
         // "Kuhn" opening a sentence does not count, "Coons" counts as "Coon", "Kun" is already
         // listed, and "Can" never counts (lowercase or sentence-initial).
-        assert_eq!(names, vec![("Cohen", 1), ("Coon", 1), ("Koon", 1), ("Kuhn", 1)]);
+        assert_eq!(names, vec![("Kuhn", 2), ("Cohen", 1), ("Coon", 1), ("Koon", 1)]);
+        assert_eq!(suggest("Gerrit", history.iter().copied(), &[]), [Suggestion { text: "Garrett".into(), count: 1 }]);
+        assert_eq!(suggest("Ger Rit", history.iter().copied(), &[]), [], "single words only");
     }
 }

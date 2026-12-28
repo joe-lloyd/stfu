@@ -13,6 +13,10 @@ use anyhow::{anyhow, bail, ensure, Result};
 const BLOCK: usize = 4096;
 const MAX_PARTITION_ORDER: u32 = 6;
 const BPS: u32 = 16;
+/// 15 is FLAC's escape code for a partition stored without Rice coding.
+const MAX_RICE_PARAM: u32 = 14;
+/// The header of a 34-byte STREAMINFO block that no other metadata follows.
+const LAST_BLOCK_STREAMINFO: u64 = 0x8000_0022;
 
 /// Interleaved 16-bit samples and their format.
 #[derive(Debug, Clone, PartialEq)]
@@ -88,9 +92,7 @@ pub fn encode(pcm: &Pcm) -> Result<Vec<u8>> {
     let mut w = BitWriter::default();
     w.out.extend_from_slice(b"fLaC");
     // STREAMINFO, the only metadata block, flagged as the last one.
-    w.put(1, 1);
-    w.put(7, 0);
-    w.put(24, 34);
+    w.put(32, LAST_BLOCK_STREAMINFO);
     w.put(16, block as u64);
     w.put(16, block as u64);
     w.put(24, 0); // min frame size: unknown
@@ -146,19 +148,10 @@ fn frame_header(w: &mut BitWriter, n: usize, rate: u32, channels: usize, number:
     w.put(8, crc as u64);
 }
 
-/// Sample rates the frame header can name; anything else defers to STREAMINFO.
+/// The frame header's code for the rate every take is recorded at. Any other rate defers to
+/// STREAMINFO.
 fn rate_code(rate: u32) -> u64 {
-    match rate {
-        8000 => 4,
-        16000 => 5,
-        22050 => 6,
-        24000 => 7,
-        32000 => 8,
-        44100 => 9,
-        48000 => 10,
-        96000 => 11,
-        _ => 0,
-    }
+    if rate == 16_000 { 5 } else { 0 }
 }
 
 /// FLAC numbers frames with the UTF-8 byte pattern, extended to 36 bits.
@@ -234,43 +227,34 @@ fn unfold(u: u32) -> i32 {
     ((u >> 1) as i32) ^ -((u & 1) as i32)
 }
 
-/// Picks the predictor order with the smallest total residual, the reference encoder's rule.
+/// Picks the predictor order with the smallest total residual, the reference encoder's rule. Up to
+/// 4 samples they all cost nothing and order 0 wins, which needs no samples to start from.
 fn best_fixed_order(x: &[i32]) -> usize {
-    let mut sums = [0u64; 5];
-    for i in 4..x.len() {
-        let e0 = x[i] as i64;
-        let e1 = e0 - x[i - 1] as i64;
-        let e2 = e1 - (x[i - 1] as i64 - x[i - 2] as i64);
-        let e3 = e2 - (x[i - 1] as i64 - 2 * x[i - 2] as i64 + x[i - 3] as i64);
-        let e4 = e3 - (x[i - 1] as i64 - 3 * x[i - 2] as i64 + 3 * x[i - 3] as i64 - x[i - 4] as i64);
-        for (s, e) in sums.iter_mut().zip([e0, e1, e2, e3, e4]) {
-            *s += e.unsigned_abs();
-        }
+    let cost = |order| (4..x.len()).map(|i| (x[i] - predict(order, |back| x[i - back])).unsigned_abs() as u64).sum::<u64>();
+    (0..=4).min_by_key(|&order| cost(order)).unwrap_or(0)
+}
+
+/// FLAC's fixed predictors: the next sample guessed from the `order` samples before it, where
+/// `back(1)` is the one just before.
+fn predict(order: usize, back: impl Fn(usize) -> i32) -> i32 {
+    match order {
+        0 => 0,
+        1 => back(1),
+        2 => 2 * back(1) - back(2),
+        3 => 3 * back(1) - 3 * back(2) + back(3),
+        _ => 4 * back(1) - 6 * back(2) + 4 * back(3) - back(4),
     }
-    let max = if x.len() > 4 { 4 } else { x.len() - 1 };
-    (0..=max).min_by_key(|&o| sums[o]).unwrap_or(0)
 }
 
 /// The prediction error for each sample after the `order` warm-up samples.
 fn fixed_residual(x: &[i32], order: usize) -> Vec<i32> {
-    (order..x.len())
-        .map(|i| {
-            let p = match order {
-                0 => 0,
-                1 => x[i - 1],
-                2 => 2 * x[i - 1] - x[i - 2],
-                3 => 3 * x[i - 1] - 3 * x[i - 2] + x[i - 3],
-                _ => 4 * x[i - 1] - 6 * x[i - 2] + 4 * x[i - 3] - x[i - 4],
-            };
-            x[i] - p
-        })
-        .collect()
+    (order..x.len()).map(|i| x[i] - predict(order, |back| x[i - back])).collect()
 }
 
 /// Cheapest Rice parameter for a partition from the sum of its folded residuals, and its cost
 /// in bits. Uses the same estimate as the reference encoder: n * (k + 1) + sum >> k.
 fn rice_param(sum: u64, len: usize) -> (u32, u64) {
-    (0..=14u32)
+    (0..=MAX_RICE_PARAM)
         .map(|k| (k, len as u64 * (k as u64 + 1) + (sum >> k)))
         .min_by_key(|&(_, bits)| bits)
         .unwrap()
@@ -303,41 +287,23 @@ fn best_partitioning(residual: &[i32], n: usize, order: usize) -> (u32, Vec<u32>
 pub fn decode(data: &[u8]) -> Result<Pcm> {
     ensure!(data.len() >= 42 && &data[0..4] == b"fLaC", "not a FLAC file");
     let mut r = BitReader::new(&data[4..]);
-    let mut info: Option<(u32, u16, u64)> = None;
-    loop {
-        let last = r.get(1)? == 1;
-        let kind = r.get(7)?;
-        let len = r.get(24)? as usize;
-        if kind == 0 {
-            r.get(16)?;
-            r.get(16)?;
-            r.get(24)?;
-            r.get(24)?;
-            let rate = r.get(20)? as u32;
-            let channels = r.get(3)? as u16 + 1;
-            let bps = r.get(5)? + 1;
-            let total = r.get(36)?;
-            ensure!(bps == BPS as u64, "only 16-bit FLAC is supported");
-            r.skip_bytes(16)?;
-            info = Some((rate, channels, total));
-        } else {
-            r.skip_bytes(len)?;
-        }
-        if last {
-            break;
-        }
-    }
-    let (rate, channels, total) = info.ok_or_else(|| anyhow!("FLAC without STREAMINFO"))?;
+    ensure!(r.get(32)? == LAST_BLOCK_STREAMINFO, "unsupported FLAC metadata");
+    r.skip_bytes(10)?; // block and frame sizes, which every frame repeats
+    let rate = r.get(20)? as u32;
+    let channels = r.get(3)? as u16 + 1;
+    ensure!(r.get(5)? + 1 == BPS as u64, "only 16-bit FLAC is supported");
+    let total = r.get(36)?;
+    r.skip_bytes(16)?; // MD5, which the encoder leaves out
     let ch = channels as usize;
-    let mut samples = Vec::with_capacity(total as usize * ch);
-    let mut planes: Vec<Vec<i32>> = vec![Vec::new(); ch];
+    let mut samples = Vec::new();
+    let mut planes: Vec<Vec<i16>> = vec![Vec::new(); ch];
 
     while (samples.len() as u64) < total * ch as u64 {
         let frame_start = r.byte_pos();
         ensure!(r.get(14)? == 0x3FFE, "lost frame sync");
         r.get(2)?;
         let size_code = r.get(4)?;
-        let rate_code = r.get(4)?;
+        ensure!(r.get(4)? == rate_code(rate), "sample rate does not match STREAMINFO");
         ensure!(r.get(4)? as usize == ch - 1, "unsupported channel layout");
         ensure!(matches!(r.get(3)?, 0 | 0b100), "unsupported sample size");
         r.get(1)?;
@@ -346,23 +312,11 @@ pub fn decode(data: &[u8]) -> Result<Pcm> {
             r.get(8)?;
         }
         let n = match size_code {
-            1 => 192,
-            2..=5 => 576 << (size_code - 2),
             6 => r.get(8)? as usize + 1,
             7 => r.get(16)? as usize + 1,
-            8..=15 => 256 << (size_code - 8),
-            _ => bail!("reserved block size"),
+            12 => BLOCK,
+            other => bail!("unsupported block size {other}"),
         };
-        match rate_code {
-            12 => {
-                r.get(8)?;
-            }
-            13 | 14 => {
-                r.get(16)?;
-            }
-            15 => bail!("invalid sample rate code"),
-            _ => {}
-        }
         let header_end = r.byte_pos();
         ensure!(r.get(8)? as u8 == crc8(&r.bytes()[frame_start..header_end]), "frame header is damaged");
         for plane in planes.iter_mut() {
@@ -373,75 +327,54 @@ pub fn decode(data: &[u8]) -> Result<Pcm> {
         let body_end = r.byte_pos();
         ensure!(r.get(16)? as u16 == crc16(&r.bytes()[frame_start..body_end]), "frame is damaged");
         for i in 0..n {
-            for plane in &planes {
-                samples.push(i16::try_from(plane[i]).map_err(|_| anyhow!("sample out of range"))?);
-            }
+            samples.extend(planes.iter().map(|plane| plane[i]));
         }
     }
     ensure!(samples.len() as u64 == total * ch as u64, "sample count does not match STREAMINFO");
+    ensure!(r.byte_pos() == r.bytes().len(), "audio left over after the last frame");
     Ok(Pcm { rate, channels, samples })
 }
 
-fn read_subframe(r: &mut BitReader, n: usize, out: &mut Vec<i32>) -> Result<()> {
+fn read_subframe(r: &mut BitReader, n: usize, out: &mut Vec<i16>) -> Result<()> {
     ensure!(r.get(1)? == 0, "bad subframe padding");
     let kind = r.get(6)?;
     ensure!(r.get(1)? == 0, "wasted bits are not supported");
     match kind {
         0 => {
-            let v = r.get_signed(BPS)? as i32;
+            let v = r.get(BPS)? as i16;
             out.resize(n, v);
         }
         1 => {
             for _ in 0..n {
-                out.push(r.get_signed(BPS)? as i32);
+                out.push(r.get(BPS)? as i16);
             }
         }
         8..=12 => {
             let order = (kind - 8) as usize;
             ensure!(order <= n, "predictor order longer than the block");
             for _ in 0..order {
-                out.push(r.get_signed(BPS)? as i32);
+                out.push(r.get(BPS)? as i16);
             }
-            let method = r.get(2)?;
-            ensure!(method <= 1, "unsupported residual coding");
-            let param_bits = if method == 0 { 4 } else { 5 };
-            let escape = (1u64 << param_bits) - 1;
+            ensure!(r.get(2)? == 0, "unsupported residual coding");
             let p = r.get(4)? as u32;
             let per = n >> p;
             ensure!(n.is_multiple_of(1 << p) && per >= order, "bad partition order");
             for i in 0..(1usize << p) {
                 let len = if i == 0 { per - order } else { per };
-                let k = r.get(param_bits)?;
-                if k == escape {
-                    let bits = r.get(5)? as u32;
-                    for _ in 0..len {
-                        let res = if bits == 0 { 0 } else { r.get_signed(bits)? as i32 };
-                        push_predicted(out, order, res);
-                    }
-                } else {
-                    for _ in 0..len {
-                        let q = r.unary()?;
-                        let u = (q << k) | r.get(k as u32)? as u32;
-                        push_predicted(out, order, unfold(u));
-                    }
+                let k = r.get(4)? as u32;
+                ensure!(k <= MAX_RICE_PARAM, "unsupported residual coding");
+                for _ in 0..len {
+                    let q = r.unary()?;
+                    let residual = unfold((q << k) | r.get(k)? as u32);
+                    let sample = predict(order, |back| out[out.len() - back] as i32).checked_add(residual);
+                    let sample = sample.and_then(|s| i16::try_from(s).ok());
+                    out.push(sample.ok_or_else(|| anyhow!("sample out of range"))?);
                 }
             }
         }
         _ => bail!("unsupported subframe type {kind}"),
     }
     Ok(())
-}
-
-fn push_predicted(x: &mut Vec<i32>, order: usize, residual: i32) {
-    let i = x.len();
-    let p = match order {
-        0 => 0,
-        1 => x[i - 1],
-        2 => 2 * x[i - 1] - x[i - 2],
-        3 => 3 * x[i - 1] - 3 * x[i - 2] + x[i - 3],
-        _ => 4 * x[i - 1] - 6 * x[i - 2] + 4 * x[i - 3] - x[i - 4],
-    };
-    x.push(p + residual);
 }
 
 fn crc8(data: &[u8]) -> u8 {
@@ -546,12 +479,6 @@ impl<'a> BitReader<'a> {
         Ok(v)
     }
 
-    fn get_signed(&mut self, bits: u32) -> Result<i64> {
-        let v = self.get(bits)?;
-        let shift = 64 - bits;
-        Ok(((v << shift) as i64) >> shift)
-    }
-
     fn unary(&mut self) -> Result<u32> {
         let mut q = 0;
         loop {
@@ -583,6 +510,7 @@ impl<'a> BitReader<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::{collection::vec, prelude::*, sample::Index};
 
     /// Deterministic speech-like test signal: a few drifting tones plus noise and silent gaps.
     fn signal(frames: usize, channels: u16) -> Pcm {
@@ -608,6 +536,16 @@ mod tests {
         Pcm { rate: 16000, channels, samples }
     }
 
+    /// White noise over the whole 16-bit range, the same for the same seed.
+    fn noise(seed: u32) -> impl Iterator<Item = i16> {
+        let next = |x: &u32| {
+            let x = x ^ (x << 13);
+            let x = x ^ (x >> 17);
+            Some(x ^ (x << 5))
+        };
+        std::iter::successors(Some(seed | 1), next).map(|x| x as i16)
+    }
+
     #[test]
     fn round_trips_bit_for_bit_and_is_smaller() {
         for (frames, channels) in [(16_000 * 3 + 123, 1), (4096, 1), (4097, 2), (100, 1), (300, 3)] {
@@ -617,6 +555,82 @@ mod tests {
             if frames > 1000 {
                 assert!(flac.len() < pcm.samples.len() * 2 * 3 / 4, "{} vs {}", flac.len(), pcm.samples.len() * 2);
             }
+        }
+    }
+
+    #[test]
+    fn each_predictor_is_chosen_for_the_curve_it_fits_and_round_trips() {
+        let curves: [fn(i32) -> i32; 5] =
+            [|i| i.rem_euclid(2) * 20_000, |i| i.div_euclid(10) * 1000, |i| i * 7, |i| i * i, |i| i * i * i];
+        for (order, curve) in curves.into_iter().enumerate() {
+            let x: Vec<i32> = (-30..30).map(curve).collect();
+            assert_eq!(best_fixed_order(&x), order);
+            let pcm = Pcm { rate: 16_000, channels: 1, samples: x.iter().map(|&s| s as i16).collect() };
+            assert_eq!(decode(&encode(&pcm).unwrap()).unwrap(), pcm, "order {order}");
+        }
+    }
+
+    #[test]
+    fn the_quiet_and_loud_parts_of_a_block_are_coded_apart() {
+        let samples = noise(1).take(BLOCK).enumerate().map(|(i, s)| s >> if i < BLOCK / 2 { 15 } else { 4 });
+        let flac = encode(&Pcm { rate: 16_000, channels: 1, samples: samples.collect() }).unwrap();
+        // The quiet half needs 1.5 bits a sample and the loud half 12.5. Coded alike, nearly 12 each.
+        assert!(flac.len() < BLOCK * 15 / 2 / 8, "{} bytes", flac.len());
+    }
+
+    /// Recordings of every shape: up to 8 channels, any length around the block size, and samples
+    /// from pure noise (`rough` 16) to a smooth curve (`rough` 0) at any loudness.
+    fn recordings(rate: impl Strategy<Value = u32>) -> impl Strategy<Value = Pcm> {
+        let frames = prop_oneof![4 => 16usize..80, 1 => 4080usize..4112, 1 => 8190usize..8200];
+        (1u16..=8, rate, frames, any::<u32>(), 0u32..=16, 0.0f64..0.3).prop_map(|(channels, rate, frames, seed, rough, pitch)| {
+            let samples = noise(seed)
+                .take(frames * channels as usize)
+                .enumerate()
+                .map(|(i, rustle)| {
+                    let smooth = ((i as f64 * pitch).sin() * (1u32 << (16 - rough) >> 1) as f64) as i32;
+                    (smooth + (rustle as i32 >> (16 - rough))).clamp(i16::MIN.into(), i16::MAX.into()) as i16
+                })
+                .collect();
+            Pcm { rate, channels, samples }
+        })
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(64))]
+
+        #[test]
+        fn any_recording_comes_back_bit_for_bit(pcm in recordings(prop_oneof![Just(16_000u32), 1u32..1 << 20])) {
+            prop_assert_eq!(&decode(&encode(&pcm).unwrap()).unwrap(), &pcm);
+            prop_assert_eq!(parse_wav(&to_wav(&pcm)).unwrap(), pcm);
+        }
+
+        /// The checksums catch any one flipped bit. Of larger damage they miss 1 in 65,536, so there
+        /// the promise is only that the app survives it.
+        #[test]
+        fn a_damaged_recording_is_refused_or_reads_as_it_was(
+            pcm in recordings(Just(16_000u32)),
+            at in any::<Index>(),
+            bit in 0usize..8,
+            gap in 1usize..5000,
+        ) {
+            let flac = encode(&pcm).unwrap();
+            let at = at.index(flac.len());
+
+            let mut flipped = flac.clone();
+            flipped[at] ^= 1 << bit;
+            if let Ok(read) = decode(&flipped) {
+                prop_assert_eq!(&read, &pcm, "bit {} of byte {}", bit, at);
+            }
+            let mut erased = flac.clone();
+            erased[at..(at + gap).min(flac.len())].fill(0);
+            let _ = decode(&erased);
+            prop_assert!(decode(&flac[..at]).is_err());
+        }
+
+        #[test]
+        fn a_file_that_is_no_wav_never_crashes_the_parser(body in vec(any::<u8>(), 0..80), chunk in prop_oneof![Just(*b"fmt "), Just(*b"data"), any::<[u8; 4]>()]) {
+            let _ = parse_wav(&body);
+            let _ = parse_wav(&[b"RIFF....WAVE".as_slice(), &chunk, &body].concat());
         }
     }
 
@@ -649,7 +663,35 @@ mod tests {
         flac[i] ^= 0x10;
         assert!(decode(&flac).is_err());
         assert!(decode(&flac[..flac.len() - 3]).is_err());
+        let mut endless = encode(&signal(10_000, 1)).unwrap();
+        endless[21..26].fill(0xFF); // claims 68 billion samples
+        assert!(decode(&endless).is_err(), "refused before making room for them");
         assert!(parse_wav(b"RIFF\0\0\0\0WAVE").is_err());
+    }
+
+    /// What other players go by: sync code, block size and rate, channels and sample size, number.
+    #[test]
+    fn frame_headers_follow_the_format() {
+        let header = |rate, channels, frames| encode(&Pcm { rate, ..signal(frames, channels) }).unwrap()[42..48].to_vec();
+        assert_eq!(header(16_000, 1, 4096)[..5], [0xFF, 0xF8, 0xC5, 0x08, 0]);
+        assert_eq!(header(16_000, 2, 100), [0xFF, 0xF8, 0x65, 0x18, 0, 99]);
+        assert_eq!(header(11_111, 1, 300), [0xFF, 0xF8, 0x70, 0x08, 0, 1]);
+    }
+
+    #[test]
+    fn silence_costs_next_to_nothing_and_noise_no_more_than_the_wav() {
+        let size = |samples: Vec<i16>| encode(&Pcm { rate: 16_000, channels: 1, samples }).unwrap().len();
+        assert!(size(vec![0; BLOCK * 10]) < 200);
+        assert_eq!(size(noise(1).take(BLOCK).collect()), 42 + 6 + 1 + BLOCK * 2 + 2, "stored as it is, with its headers");
+    }
+
+    #[test]
+    fn chunks_around_the_audio_are_stepped_over() {
+        let pcm = signal(100, 1);
+        let wav = to_wav(&pcm);
+        let (before, data) = wav.split_at(36);
+        let tagged = [before, b"LIST\x03\0\0\0abc\0", data, b"id3 \x02\0\0\0ab"].concat();
+        assert_eq!(parse_wav(&tagged).unwrap(), pcm);
     }
 
     #[test]
@@ -658,6 +700,9 @@ mod tests {
         assert_eq!(utf8_number(0x80), vec![0xC2, 0x80]);
         assert_eq!(utf8_number(0x20AC), vec![0xE2, 0x82, 0xAC]);
         assert_eq!(utf8_number(0x1F600), vec![0xF0, 0x9F, 0x98, 0x80]);
+        assert_eq!(utf8_number(0x20_0000), vec![0xF8, 0x88, 0x80, 0x80, 0x80]);
+        assert_eq!(utf8_number(0x400_0000), vec![0xFC, 0x84, 0x80, 0x80, 0x80, 0x80]);
+        assert_eq!(utf8_number(0x8000_0000), vec![0xFE, 0x82, 0x80, 0x80, 0x80, 0x80, 0x80]);
     }
 
     /// Checks the output against a real FLAC decoder when ffmpeg is installed; skipped otherwise.

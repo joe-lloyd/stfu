@@ -261,7 +261,9 @@ impl<'a> Loudness<'a> {
     /// first, from 0 (nothing above the room's noise) to 255 (full height).
     pub fn feed(&mut self, data: &[f32], mut emit: impl FnMut(u8)) {
         for &sample in data {
-            self.mix += if sample.is_finite() { sample } else { 0.0 };
+            // Kept to full scale as well: from a wild value the filters make infinities, and with one
+            // of those RNNoise's FFT is undefined behaviour.
+            self.mix += if sample.is_finite() { sample.clamp(-1.0, 1.0) } else { 0.0 };
             self.mixed += 1;
             if self.mixed < self.channels {
                 continue;
@@ -330,6 +332,7 @@ impl Drop for Loudness<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::{collection::vec, prelude::*, sample::Index};
 
     const RATE: u32 = 48_000;
 
@@ -364,6 +367,31 @@ mod tests {
             loudness.feed(&noisy, |l| out.push(l));
         }
         out
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(64))]
+
+        #[test]
+        fn levels_do_not_depend_on_how_the_device_cuts_its_buffers(
+            samples in vec(prop_oneof![9 => -1.0f32..1.0, 1 => any::<f32>()], 0..6000),
+            cuts in vec(any::<Index>(), 0..6),
+            channels in 1u16..4,
+            rate in prop::sample::select(vec![8_000u32, 16_000, 44_100, 48_000, 192_000]),
+        ) {
+            let feed = |buffers: Vec<&[f32]>| {
+                let memory = Memory::default();
+                let mut loudness = Loudness::new(rate, channels, &memory);
+                let mut levels = Vec::new();
+                buffers.iter().for_each(|buffer| loudness.feed(buffer, |level| levels.push(level)));
+                levels
+            };
+            let mut ends: Vec<usize> = cuts.iter().map(|cut| cut.index(samples.len() + 1)).chain([0, samples.len()]).collect();
+            ends.sort();
+            let whole = feed(vec![&samples]);
+            prop_assert_eq!(whole.len(), samples.len() / channels as usize / (rate / PER_SECOND) as usize);
+            prop_assert_eq!(feed(ends.windows(2).map(|w| &samples[w[0]..w[1]]).collect()), whole);
+        }
     }
 
     #[test]

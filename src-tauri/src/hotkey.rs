@@ -477,6 +477,7 @@ pub use imp::{parse_key, set_combo, set_switch, spawn, Key};
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::{collection::vec, prelude::*};
 
     #[test]
     fn every_offered_key_parses() {
@@ -537,6 +538,25 @@ mod tests {
         assert_eq!(k.update(true, false), vec![HotkeyEvent::Down]);
         assert_eq!(k.other_key(), Some(HotkeyEvent::Cancel));
         assert_eq!(k.update(true, true), vec![]);
+    }
+
+    proptest! {
+        /// Whatever is pressed in whatever order, the recorder never starts twice, stops a take it
+        /// did not start, or is left running once the keys are up.
+        #[test]
+        fn every_take_that_starts_ends_exactly_once(steps in vec(any::<(bool, bool, bool)>(), 0..40)) {
+            let mut keys = Keys::new();
+            let mut recording = false;
+            for (all_held, switch_held, other_key) in steps.into_iter().chain([(false, false, false)]) {
+                let mut events = keys.update(all_held, switch_held);
+                events.extend(other_key.then(|| keys.other_key()).flatten());
+                for event in events {
+                    prop_assert_eq!(recording, event != HotkeyEvent::Down, "{:?}", event);
+                    recording = matches!(event, HotkeyEvent::Down | HotkeyEvent::Switch);
+                }
+            }
+            prop_assert!(!recording);
+        }
     }
 
     #[test]
@@ -611,6 +631,7 @@ mod tests {
         assert_eq!(edited, ["ControlLeft", "MetaLeft", "ShiftLeft"]);
         assert!(edited.iter().all(|n| CHOICES.iter().any(|c| c.name == *n)), "every key has a box");
         assert!(validate(&edited).is_ok());
+        assert_eq!(label(&edited), "Left Ctrl + Win + Left Shift");
     }
 
     #[cfg(not(target_os = "macos"))]

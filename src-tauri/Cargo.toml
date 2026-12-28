@@ -36,6 +36,9 @@ transcribe-cpp = { version = "0.6.0", default-features = false }
 # Checks downloaded models. Already built for Tauri's own code generation.
 sha2 = "0.10"
 
+[dev-dependencies]
+proptest = { version = "1.12", default-features = false, features = ["std"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = "0.25"
 core-foundation = "0.10"

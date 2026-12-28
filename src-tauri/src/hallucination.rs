@@ -166,16 +166,24 @@ fn periodicity(frame: &[f32]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::{collection::vec, prelude::*};
 
     const RATE: usize = 16_000;
 
-    /// A WAV the way audio.rs writes takes: 16 kHz mono 16-bit.
+    /// The way audio.rs writes takes.
+    const SPEC: hound::WavSpec =
+        hound::WavSpec { channels: 1, sample_rate: 16_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+
     fn wav(samples: &[f32]) -> Vec<u8> {
-        let spec = hound::WavSpec { channels: 1, sample_rate: 16_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        wav_as(SPEC, samples)
+    }
+
+    fn wav_as(spec: hound::WavSpec, samples: &[f32]) -> Vec<u8> {
+        let full = ((1i64 << (spec.bits_per_sample - 1)) - 1) as f32;
         let mut out = std::io::Cursor::new(Vec::new());
         let mut w = hound::WavWriter::new(&mut out, spec).unwrap();
         for s in samples {
-            w.write_sample((s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16).unwrap();
+            w.write_sample((s.clamp(-1.0, 1.0) * full) as i32).unwrap();
         }
         w.finalize().unwrap();
         out.into_inner()
@@ -235,6 +243,17 @@ mod tests {
     }
 
     #[test]
+    fn a_voice_too_faint_to_be_the_speaker_is_dropped() {
+        assert!(heard_nothing("Thank you.", &wav(&vowel(0.5, 0.015))));
+    }
+
+    #[test]
+    fn a_microphones_dc_offset_is_not_a_sound() {
+        let offset: Vec<f32> = noise(RATE, 0.003).iter().map(|s| s + 0.1).collect();
+        assert!(heard_nothing("Thank you.", &wav(&offset)));
+    }
+
+    #[test]
     fn a_spoken_thank_you_is_kept() {
         let mut s = noise(RATE / 4, 0.003);
         s.extend(vowel(0.5, 0.05));
@@ -287,6 +306,19 @@ mod tests {
     #[test]
     fn an_unreadable_wav_is_left_alone() {
         assert!(!heard_nothing("Thank you.", b"not a wav"));
+        for spec in [hound::WavSpec { channels: 2, ..SPEC }, hound::WavSpec { bits_per_sample: 8, ..SPEC }] {
+            assert!(!heard_nothing("Thank you.", &wav_as(spec, &vec![0.0; RATE])), "{spec:?}");
+        }
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(32))]
+
+        #[test]
+        fn a_frame_never_repeats_itself_more_than_perfectly(frame in vec(-1.0f32..1.0, FRAME)) {
+            let repeats = periodicity(&frame);
+            prop_assert!((0.0..=1.001).contains(&repeats), "{}", repeats);
+        }
     }
 
     #[test]
