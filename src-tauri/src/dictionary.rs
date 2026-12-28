@@ -458,7 +458,7 @@ mod tests {
     #[test]
     fn capitalisation_is_fixed_unless_switched_off() {
         let gh = Entry { word: "GitHub".into(), sounds_like: vec![], fix_case: true };
-        assert_eq!(resolve("push to github now", &[gh.clone()]).0, "push to GitHub now");
+        assert_eq!(resolve("push to github now", std::slice::from_ref(&gh)).0, "push to GitHub now");
         let will = Entry { word: "Will".into(), sounds_like: vec!["Wil".into()], fix_case: false };
         assert_eq!(resolve("it will work, ask wil", &[will]).0, "it will work, ask Will");
         let (_, fixes) = resolve("GitHub", &[gh]);

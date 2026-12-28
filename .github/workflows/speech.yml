@@ -12,6 +12,7 @@ on:
       - "src-tauri/src/audio.rs"
       - "src-tauri/Cargo.toml"
       - "src-tauri/Cargo.lock"
+      - ".github/actions/rust/action.yml"
       - ".github/workflows/speech.yml"
   push:
     branches: ["main"]
@@ -22,8 +23,13 @@ on:
       - "src-tauri/src/audio.rs"
       - "src-tauri/Cargo.toml"
       - "src-tauri/Cargo.lock"
+      - ".github/actions/rust/action.yml"
       - ".github/workflows/speech.yml"
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   transcribe:
@@ -40,23 +46,12 @@ jobs:
             models: ~/.local/share/stfu/models
     runs-on: ${{ matrix.os }}
     env:
-      # The same processor tier as release.yml (see there), so this tests what ships.
-      TRANSCRIBE_CMAKE_ARGS: ${{ matrix.os != 'macos-latest' && '-DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON -DGGML_AVX512=OFF' || '' }}
       # JFK's inaugural address, in the public domain, as whisper.cpp ships it for its own tests.
       SAMPLE_URL: https://raw.githubusercontent.com/ggml-org/whisper.cpp/b0a11594aec50892a02cd8d129eee2dfe93a8bb8/samples/jfk.wav
       SAMPLE_SHA256: 59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-      - name: Linux build dependencies
-        if: matrix.os == 'ubuntu-22.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
-            libasound2-dev libxdo-dev libx11-dev libxi-dev libxtst-dev libssl-dev
+      - uses: ./.github/actions/rust
 
       # The model is 528 MB, so it is fetched once per platform and kept by its checksum.
       - name: Cached speech model

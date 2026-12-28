@@ -598,8 +598,7 @@ mod tests {
 
     #[test]
     fn a_local_profile_is_usable_without_any_key() {
-        let mut cfg = Config::default();
-        cfg.active_profile = "Local (offline)".into();
+        let cfg = Config { active_profile: "Local (offline)".into(), ..Default::default() };
         assert!(cfg.stt_key().is_some());
         assert!(cfg.llm_key().is_some());
         assert!(!cfg.needs_setup(), "a local profile must not nag for keys");

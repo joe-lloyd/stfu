@@ -213,6 +213,7 @@ pub mod test_take {
 
 /// Opens the default microphone and calls `on_data` with its samples as f32, interleaved at the
 /// device's own rate and channel count, which are returned alongside the running stream.
+#[cfg(target_os = "macos")]
 pub fn open_input(
     on_data: impl FnMut(&[f32]) + Send + 'static,
 ) -> Result<(cpal::Stream, u32, u16)> {
@@ -242,17 +243,17 @@ fn open_input_with<F: FnMut(&[f32]) + Send + 'static>(
     let mut on_data = make(rate, channels);
 
     let err_fn = |e| log::error!("audio stream error: {e}");
-    let stream_config: cpal::StreamConfig = config.clone().into();
+    let stream_config: cpal::StreamConfig = config.into();
     let mut scratch = Vec::<f32>::new();
     let stream = match config.sample_format() {
         cpal::SampleFormat::F32 => device.build_input_stream(
-            stream_config.clone(),
+            stream_config,
             move |data: &[f32], _| on_data(data),
             err_fn,
             None,
         )?,
         cpal::SampleFormat::I16 => device.build_input_stream(
-            stream_config.clone(),
+            stream_config,
             move |data: &[i16], _| {
                 scratch.clear();
                 scratch.extend(data.iter().map(|s| *s as f32 / i16::MAX as f32));
@@ -262,7 +263,7 @@ fn open_input_with<F: FnMut(&[f32]) + Send + 'static>(
             None,
         )?,
         cpal::SampleFormat::U16 => device.build_input_stream(
-            stream_config.clone(),
+            stream_config,
             move |data: &[u16], _| {
                 scratch.clear();
                 scratch.extend(data.iter().map(|s| (*s as f32 - 32768.0) / 32768.0));
@@ -279,6 +280,7 @@ fn open_input_with<F: FnMut(&[f32]) + Send + 'static>(
 
 /// Whether a usable input device exists. On Windows a blocked microphone privacy setting shows up
 /// here, since the device cannot be opened for capture.
+#[cfg(not(target_os = "macos"))]
 pub fn input_device_available() -> bool {
     let host = cpal::default_host();
     match host.default_input_device() {

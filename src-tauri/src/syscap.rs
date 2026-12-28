@@ -28,6 +28,9 @@ use crate::audio::{to_mono_16k, TARGET_RATE};
 #[link(name = "ScreenCaptureKit", kind = "framework")]
 extern "C" {}
 
+/// Process id and name of each captured app.
+type AppPids = Vec<(i32, String)>;
+
 /// How often the running apps are checked, so a call app opened after the meeting started is
 /// heard from then on.
 const REFRESH: Duration = Duration::from_secs(3);
@@ -118,7 +121,7 @@ impl Drop for AppAudio {
 fn refresh_loop(
     stream: Shared<Retained<SCStream>>,
     apps: Vec<String>,
-    mut pids: Vec<(i32, String)>,
+    mut pids: AppPids,
     stop: mpsc::Receiver<()>,
 ) {
     while let Err(mpsc::RecvTimeoutError::Timeout) = stop.recv_timeout(REFRESH) {
@@ -154,7 +157,7 @@ fn refresh_loop(
 fn filter_for(
     content: &SCShareableContent,
     apps: &[String],
-) -> Result<(Retained<SCContentFilter>, Vec<(i32, String)>)> {
+) -> Result<(Retained<SCContentFilter>, AppPids)> {
     unsafe {
         let display = content
             .displays()
@@ -166,7 +169,7 @@ fn filter_for(
             .into_iter()
             .filter(|a| allowed(&a.bundleIdentifier().to_string(), apps))
             .collect();
-        let mut pids: Vec<(i32, String)> =
+        let mut pids: AppPids =
             chosen.iter().map(|a| (a.processID(), a.applicationName().to_string())).collect();
         pids.sort();
         let filter = SCContentFilter::initWithDisplay_includingApplications_exceptingWindows(
